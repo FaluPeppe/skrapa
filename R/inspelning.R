@@ -201,6 +201,24 @@ injicera_inspelning <- function(skrap) {
         } catch (err) { return -1; }
         return n;
       }
+      // HTML-spec kräver att id är unikt per sida, men vissa sidor (bl.a.
+      // Försäkringskassans statistikdatabas) bryter mot det - två element
+      // kan dela samma id. document.querySelector('#id') träffar då alltid
+      // FÖRSTA förekomsten i DOM-ordning, vilket inte nödvändigtvis är det
+      // element som faktiskt spelades in/klickades. Räknar därför antalet
+      // träffar precis som för aria-label/title, så generera_rad() bara
+      // litar på id som ensam, säker identifierare när det faktiskt är
+      // unikt - annars faller den tillbaka på text/sökväg istället.
+      function idAntal(id) {
+        if (!id) return -1;
+        var n = 0;
+        try {
+          document.querySelectorAll('[id]').forEach(function(e) {
+            if (e.id === id) n++;
+          });
+        } catch (err) { return -1; }
+        return n;
+      }
 
       // Gissar om ett klick sannolikt triggar en nedladdning. Två vägar:
       // 1. Säkrast: en länk med ett uttryckligt download-attribut, eller en
@@ -232,6 +250,7 @@ injicera_inspelning <- function(skrap) {
         return {
           tag: tag,
           id: el.id || null,
+          id_antal: idAntal(el.id),
           klass: klass,
           text: text,
           namn: el.name || null,
@@ -389,7 +408,7 @@ lasa_av_inspelning <- function(skrap) {
   if (is.null(raw) || !nzchar(raw)) {
     return(tibble::tibble(
       hantelse = character(), tid = double(), tag = character(),
-      id = character(), klass = character(), text = character(),
+      id = character(), id_antal = double(), klass = character(), text = character(),
       namn = character(), typ = character(), varde = character(),
       vald_text = character(), iframe = character(), sokvag = character(),
       text_antal = double(), klass_text_antal = double(),
@@ -398,12 +417,12 @@ lasa_av_inspelning <- function(skrap) {
       href = character(), nedladdning = logical()
     ))
   }
-  
+
   handelser <- jsonlite::fromJSON(raw, simplifyDataFrame = FALSE)
   if (length(handelser) == 0) {
     return(tibble::tibble(
       hantelse = character(), tid = double(), tag = character(),
-      id = character(), klass = character(), text = character(),
+      id = character(), id_antal = double(), klass = character(), text = character(),
       namn = character(), typ = character(), varde = character(),
       vald_text = character(), iframe = character(), sokvag = character(),
       text_antal = double(), klass_text_antal = double(),
@@ -412,13 +431,14 @@ lasa_av_inspelning <- function(skrap) {
       href = character(), nedladdning = logical()
     ))
   }
-  
+
   purrr::map_dfr(handelser, function(h) {
     tibble::tibble(
       hantelse = h$hantelse %||% NA_character_,
       tid = h$tid %||% NA_real_,
       tag = h$tag %||% NA_character_,
       id = h$id %||% NA_character_,
+      id_antal = h$id_antal %||% NA_real_,
       klass = h$klass %||% NA_character_,
       text = h$text %||% NA_character_,
       namn = h$namn %||% NA_character_,
@@ -480,7 +500,9 @@ vanta_kor_js <- function(skrap, js, timeout = 10, intervall = 0.2) {
 #'
 #' För klick: samlar ALLA identifierare som faktiskt bekräftades vara
 #' unika vid inspelningstillfället (inte bara den "bästa") i fallande
-#' tillförlitlighetsordning - id (unikt per HTML-spec), aria-label,
+#' tillförlitlighetsordning - id (bekräftat unikt - HTML-specen kräver
+#' det, men vissa sidor bryter mot det, så det kontrolleras precis som
+#' övriga identifierare nedan), aria-label,
 #' title (båda avgörande för ikonknappar utan synlig text, och ofta
 #' stabilare än genererade CSS-klasser som t.ex. Material-UI kan hasha
 #' om mellan driftsättningar), unik text, unik klass+text, och till sist
@@ -574,19 +596,29 @@ generera_rad <- function(rad) {
 
     # Samla ALLA identifierare som faktiskt bekraftades vara unika vid
     # inspelningstillfallet - inte bara den "basta" - i fallande
-    # tillforlitlighetsordning: id (alltid unikt per HTML-spec) -> aria-label
-    # -> title (bada avgorande for ikonknappar utan synlig text, och ofta
-    # stabilare an genererade CSS-klasser som t.ex. Material-UI kan hasha om
-    # mellan driftsattningar) -> unik text -> unik klass+text -> den
-    # inspelade DOM-sokvagen som sista utvag (garanterat unik, men kanslig
-    # for att positionen kan skifta mellan inspelning och korning).
+    # tillforlitlighetsordning: id -> aria-label -> title (bada avgorande
+    # for ikonknappar utan synlig text, och ofta stabilare an genererade
+    # CSS-klasser som t.ex. Material-UI kan hasha om mellan driftsattningar)
+    # -> unik text -> unik klass+text -> den inspelade DOM-sokvagen som
+    # sista utvag (garanterat unik, men kanslig for att positionen kan
+    # skifta mellan inspelning och korning).
+    #
+    # HTML-specen kraver att id ar unikt, men vissa sidor (se id_antal i
+    # beskriv()/idAntal() i injicera_inspelning()) bryter mot det - da
+    # traffar querySelector('#id') alltid FORSTA forekomsten, vilket kan
+    # vara fel element (upptackt mot Forsakringskassans statistikdatabas:
+    # ett delat id dar forsta traffen redan var ikryssad, sa klicket
+    # paverkade fel kryssruta). id anvands darfor bara som egen kandidat
+    # nar id_antal faktiskt bekraftar att det ar unikt (eller ar okant,
+    # for bakatkompatibilitet med handelser som saknar kolumnen helt).
     #
     # Finns det BARA en kandidat genereras en enkel, fristaende rad som
     # innan. Finns det FLERA genereras istallet en klicka_robust()-rad som
     # provar dem i tur och ordning vid korning - se klicka_robust() for
     # hur man senare trimmar bort de kandidater som visar sig onodiga.
     kandidater <- list()
-    if (!is.na(rad$id) && nzchar(rad$id)) {
+    if (!is.na(rad$id) && nzchar(rad$id) &&
+        (is.null(rad$id_antal) || is.na(rad$id_antal) || rad$id_antal <= 1)) {
       kandidater[[length(kandidater) + 1]] <- list(typ = "css", css = paste0("#", rad$id))
     }
     if (!is.na(rad$aria_label) && nzchar(rad$aria_label) &&
@@ -925,7 +957,7 @@ kor_inspelningsgadget <- function(url = NULL, nedladdningsmapp = "C:/temp/nedlad
     handelser <- shiny::reactiveVal(
       tibble::tibble(
         hantelse = character(), tid = double(), tag = character(),
-        id = character(), klass = character(), text = character(),
+        id = character(), id_antal = double(), klass = character(), text = character(),
         namn = character(), typ = character(), varde = character(),
         vald_text = character(), iframe = character(), sokvag = character(),
         text_antal = double(), klass_text_antal = double(),
