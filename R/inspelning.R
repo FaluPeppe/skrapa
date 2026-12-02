@@ -277,6 +277,14 @@ injicera_inspelning <- function(skrap) {
         document.removeEventListener('change', document.__skrapAndringsHanterare, true);
       }
 
+      // Hall koll pa senast inspelade klicks slutgiltiga element (efter
+      // klattring) och tidpunkt, over hela dokumentets livstid (inte bara
+      // en enskild injicering/hanterare) - se anvandningen nedan.
+      if (typeof document.__skrapSenasteKlickTid === 'undefined') {
+        document.__skrapSenasteKlickTid = 0;
+        document.__skrapSenasteKlickEl = null;
+      }
+
       document.__skrapKlickHanterare = function(e) {
         // Ingen tag-/attributfiltrering längre: SPA-ramverk (t.ex. Svelte)
         // bygger ofta 'knappar' av <div>/<span> med klick-hanterare satta
@@ -304,8 +312,27 @@ injicera_inspelning <- function(skrap) {
           niva++;
         }
         if (!el || el === document.body || el === document.documentElement) return;
+
+        // Klick på en <label> kopplad till en kryssruta/radioknapp gör att
+        // webbläsaren SJÄLV (helt utan ytterligare användaråtgärd) avfyrar
+        // ÄNNU ett click-event på den underliggande <input>-kontrollen
+        // (inbyggd label->kontroll-vidarebefordran, synkront i samma tick).
+        // Klättringen ovan landar ofta på SAMMA <label> för det vidarebe-
+        // fordrade klicket (inputen ligger under samma label), vilket utan
+        // denna spärr spelar in identiskt klick TVÅ gånger - och vid
+        // uppspelning kryssar skriptet då i och sedan direkt ur igen.
+        // Ett genuint snabbt dubbelklick från användaren ligger i praktiken
+        // alltid >50ms isär, så tröskeln tappar inga riktiga klick.
+        var nu = Date.now();
+        if (el === document.__skrapSenasteKlickEl &&
+            (nu - document.__skrapSenasteKlickTid) < 50) {
+          return;
+        }
+        document.__skrapSenasteKlickEl = el;
+        document.__skrapSenasteKlickTid = nu;
+
         spara(Object.assign(
-          { hantelse: 'click', tid: Date.now() }, beskriv(el)
+          { hantelse: 'click', tid: nu }, beskriv(el)
         ));
       };
       document.__skrapAndringsHanterare = function(e) {
