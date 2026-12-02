@@ -241,6 +241,15 @@ cookie-banner kan dyka upp igen - använd den därför bara när du faktiskt
 behöver den, inte som standard i ett färdigt produktionsskript (som ändå
 normalt körs i en helt ny, redan tom session varje gång).
 
+**En inspelad kryssruta/radioknapp genererar bara en kommentar, ingen kod**
+Det är avsiktligt. En kryssrutas `value` i webbläsaren är nästan alltid
+`"on"` oavsett om den faktiskt är ikryssad - det verkliga tillståndet
+styrs av en annan egenskap (`checked`) som inspelningen inte fångar, så
+att försöka återskapa ändringen via den vägen skulle ge en rad som körs
+utan fel men inte gör något alls. Klicket på kryssrutan/dess etikett
+spelas redan in som en egen rad strax innan/efter och räcker i sig för
+att växla tillståndet vid uppspelning - kontrollera bara att det stämmer.
+
 ## Paketets innehåll, kort
 
 - `R/skrapning.R` - kärnfunktionerna: starta/stäng session, klicka, fylla

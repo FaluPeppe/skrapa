@@ -4,7 +4,7 @@
 \alias{valj_i_lista}
 \title{Sätt värde i en select-lista och trigga change/input-event}
 \usage{
-valj_i_lista(skrap, css, value, iframe = NULL)
+valj_i_lista(skrap, css, value, iframe = NULL, timeout_finns = 10)
 }
 \arguments{
 \item{skrap}{Ett objekt skapat av starta_skrapsession().}
@@ -16,6 +16,11 @@ eller \code{select[name='categories']}.}
 hamta_select_options()/hamta_select_varden() för att lista värden).}
 
 \item{iframe}{Valfri CSS-selektor till ett iframe elementet ligger i.}
+
+\item{timeout_finns}{Max antal sekunder att vänta på att select-listan
+dyker upp i DOM:en innan funktionen ger upp (t.ex. om den renderas in
+asynkront efter ett föregående klick). Sätt till 0 för att slå av
+väntan helt och misslyckas direkt.}
 }
 \value{
 Inget (osynligt TRUE). Kastar fel om ingen match hittas.
