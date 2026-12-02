@@ -126,14 +126,19 @@ injicera_inspelning <- function(skrap) {
       // längre upp (en sektion/container), vilket gör sökvägen mycket
       // kortare och mindre bräcklig än att alltid räkna hela vägen från
       // body. Hittas inget id alls blir det body-varianten som innan.
-      // OBS: kräver att id:t faktiskt är unikt på sidan (som HTML-specen
-      // egentligen kräver) - dubbletter av samma id ger fel träff.
+      // OBS: litar bara på en förälders id som ankare om idAntal() (se
+      // nedan) bekräftar att det faktiskt är unikt på sidan - annars
+      // klättras det förbi (precis som om elementet saknade id) och nästa
+      // förälder prövas istället. Utan den kontrollen skulle DOM-sökvägen
+      // - sista utvägen när inget annat går att lita på - kunna ärva
+      // EXAKT samma falska trygghet som id-kandidaten redan sorterats bort
+      // för (se generera_rad()), och bli lika missvisande.
       function sokvag(el) {
         if (!el || el.nodeType !== 1) return '';
         var delar = [];
         var cur = el;
         while (cur && cur.nodeType === 1 && cur !== document.body) {
-          if (cur.id) {
+          if (cur.id && idAntal(cur.id) <= 1) {
             delar.unshift('#' + CSS.escape(cur.id));
             return delar.join(' > ');
           }
@@ -317,15 +322,22 @@ injicera_inspelning <- function(skrap) {
         // webbläsaren SJÄLV (helt utan ytterligare användaråtgärd) avfyrar
         // ÄNNU ett click-event på den underliggande <input>-kontrollen
         // (inbyggd label->kontroll-vidarebefordran, synkront i samma tick).
-        // Klättringen ovan landar ofta på SAMMA <label> för det vidarebe-
-        // fordrade klicket (inputen ligger under samma label), vilket utan
-        // denna spärr spelar in identiskt klick TVÅ gånger - och vid
-        // uppspelning kryssar skriptet då i och sedan direkt ur igen.
-        // Ett genuint snabbt dubbelklick från användaren ligger i praktiken
-        // alltid >50ms isär, så tröskeln tappar inga riktiga klick.
+        // De två händelsernas e.target skiljer sig dock (label resp.
+        // input), så de klättrar INTE nödvändigtvis till samma element:
+        // ett klick mitt i en synlig textnod (t.ex. en <span> med
+        // kommunnamnet) stannar direkt (den har egen text), medan det
+        // vidarebefordrade klicket på <input> (ingen egen text) klättrar
+        // vidare upp till en OMSLUTANDE förälder (t.ex. just den <label>
+        // som innehåller spannen) - olika element, men ett förälder/
+        // ättling-par av SAMMA logiska klick. Ren identitetsjämförelse
+        // (el === foregaende) missar darfor halften av dessa dubbletter -
+        // kontrollerar istället om de ligger i varandras DOM-tradgren.
+        // Ett genuint snabbt dubbelklick fran anvandaren ligger i praktiken
+        // alltid >50ms isar, sa troskeln tappar inga riktiga klick.
         var nu = Date.now();
-        if (el === document.__skrapSenasteKlickEl &&
-            (nu - document.__skrapSenasteKlickTid) < 50) {
+        var forraEl = document.__skrapSenasteKlickEl;
+        if (forraEl && (nu - document.__skrapSenasteKlickTid) < 50 &&
+            (el === forraEl || el.contains(forraEl) || forraEl.contains(el))) {
           return;
         }
         document.__skrapSenasteKlickEl = el;
