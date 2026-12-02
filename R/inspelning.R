@@ -485,14 +485,6 @@ generera_rad <- function(rad) {
     sprintf(', iframe = "%s"', iframe)
   }
   
-  # Städar text/värden innan de läggs in i en JS-strängliteral (dubbla
-  # citattecken) inuti kor_js()-fallbackerna.
-  js_stad <- function(x) {
-    if (is.na(x)) return("")
-    x <- gsub("\\\\", "\\\\\\\\", x)
-    gsub('"', '\\\\"', x)
-  }
-
   # Städar ett aria-label-värde för infogning i en genererad kodrad av
   # formen 'klicka_via_id(skrap, \'[aria-label="VÄRDE"]\')' - koden runt
   # om använder enkla citattecken (R-strängen) med dubbla citattecken
@@ -610,63 +602,68 @@ generera_rad <- function(rad) {
     ))
   }
   
-  # select/input-ändringar: selenider::s() vet inte hur den ska gå ner i en
-  # iframe (det stödet finns bara i de egna klicka_/kor_js-funktionerna),
-  # så för händelser inuti en iframe genereras en kor_js()-baserad rad
-  # istället för en selenider-kedja.
+  # select/input-ändringar: genereras som anrop till paketets egna
+  # valj_i_lista()/textruta_inmatning() - kor_js()-baserade och
+  # iframe-medvetna redan internt, så samma rad funkar med eller utan
+  # iframe/id/DOM-sökväg. Genererades tidigare som en rå
+  # selenider::s(skrap$session, css)-kedja när id fanns, men det mönstret
+  # användes aldrig av paketet självt (bara i genererad kod) och visade
+  # sig i praktiken kunna krascha med "Can't find an existing selenider
+  # session" mot vissa sidor - valj_i_lista()/textruta_inmatning() är
+  # redan vägen paketets egna funktioner går, och undviker problemet helt.
   if (rad$hantelse == "change" && rad$tag == "select") {
-    if (!is.na(rad$iframe) && nzchar(rad$iframe)) {
+    css <- if (!is.na(rad$id) && nzchar(rad$id)) sprintf("#%s", rad$id) else rad$sokvag
+    if (is.na(css) || !nzchar(css)) {
       return(sprintf(
-        '# OBS: select i iframe (%s) - selenider::s() ser inte in i iframes.\n# Sätt värdet manuellt via kor_js(skrap, ...) med bygg_dokument_js(iframe = "%s"),\n# t.ex. genom att bygga vidare på hamta_select_options()-mönstret. Valt: "%s"',
-        rad$iframe, rad$iframe, rad$vald_text
+        '# OBS: select utan id/sökväg - komplettera CSS-selektor manuellt. Valt: "%s"',
+        rad$vald_text
       ))
     }
-    if (!is.na(rad$id) && nzchar(rad$id)) {
-      return(sprintf(
-        'selenider::s(skrap$session, "#%s") |> selenider::elem_select("%s")',
-        rad$id, rad$vald_text
-      ))
-    }
-    # Utan id: kör via kor_js() istället - matchar på DOM-sökväg och väljer
-    # optionen vars synliga text stämmer (mer robust än att gissa options
-    # underliggande value-attribut, som inte spelades in).
-    if (!is.na(rad$sokvag) && nzchar(rad$sokvag)) {
-      return(sprintf(
-        'traff <- vanta_kor_js(skrap, \'var el = document.querySelector("%s"); var opt = el ? [...el.options].find(function(o){ return o.text.trim() === "%s"; }) : null; if (opt) { el.value = opt.value; el.dispatchEvent(new Event("change", {bubbles:true})); } !!opt;\')  # OBS: sökväg via DOM-position - bräckligt, verifiera\nstopifnot("Hittade inte select (sökväg: %s)" = isTRUE(traff))',
-        js_stad(rad$sokvag), js_stad(rad$vald_text), js_stad(rad$sokvag)
-      ))
-    }
+    varning <- if (is.na(rad$id) || !nzchar(rad$id)) {
+      "  # OBS: sökväg via DOM-position - bräckligt, verifiera"
+    } else ""
     return(sprintf(
-      '# OBS: select utan id/sökväg - komplettera CSS-selektor manuellt. Valt: "%s"',
-      rad$vald_text
+      'valj_i_lista(skrap, "%s", "%s"%s)%s',
+      aria_stad(css), aria_stad(rad$vald_text), iframe_arg(rad$iframe), varning
     ))
   }
-  
+
+  # Kryssrutor/radioknappar: webbläsaren rapporterar alltid .value som
+  # "on" (eller det statiska value-attributet) oavsett om rutan faktiskt
+  # ar ikryssad eller inte - det ar .checked som bar det verkliga
+  # tillstandet, men det fangas inte av inspelningen (se beskriv() i
+  # injicera_inspelning()). Att skriva textruta_inmatning(skrap, css,
+  # "on") skulle darfor koras utan fel men inte faktiskt gora nagonting -
+  # ett tystgaende no-op som later som det funkar. Klicket pa
+  # kryssrutan/dess etikett genereras redan som en egen klicka_*-rad
+  # (click-handelsen som alltid foregar/foljer change-handelsen for en
+  # ikryssningsbar kontroll) och racker for att vaxla tillstandet, sa
+  # ingen egen kod behovs har - bara en kommentar som en pavisning.
+  if (rad$hantelse == "change" && !is.na(rad$typ) && rad$typ %in% c("checkbox", "radio")) {
+    return(paste(
+      "# (kryssruta/radioknapp-ändring - täcks redan av klicket på",
+      "etiketten/kontrollen ovan och kräver ingen egen kod. Verifiera att",
+      "kryssrutan faktiskt är (av)markerad som väntat efter klicket.)"
+    ))
+  }
+
   if (rad$hantelse == "change") {
-    if (!is.na(rad$iframe) && nzchar(rad$iframe)) {
+    css <- if (!is.na(rad$id) && nzchar(rad$id)) sprintf("#%s", rad$id) else rad$sokvag
+    if (is.na(css) || !nzchar(css)) {
       return(sprintf(
-        '# OBS: inmatningsfält i iframe (%s) - komplettera manuellt via kor_js(). Värde: "%s"',
-        rad$iframe, rad$varde
+        '# OBS: inmatningsfält utan id/sökväg - komplettera CSS-selektor manuellt. Värde: "%s"',
+        rad$varde
       ))
     }
-    if (!is.na(rad$id) && nzchar(rad$id)) {
-      return(sprintf(
-        'selenider::s(skrap$session, "#%s") |> selenider::elem_set_value("%s")',
-        rad$id, rad$varde
-      ))
-    }
-    if (!is.na(rad$sokvag) && nzchar(rad$sokvag)) {
-      return(sprintf(
-        'traff <- vanta_kor_js(skrap, \'var el = document.querySelector("%s"); if (el) { el.value = "%s"; el.dispatchEvent(new Event("input", {bubbles:true})); el.dispatchEvent(new Event("change", {bubbles:true})); } !!el;\')  # OBS: sökväg via DOM-position - bräckligt, verifiera\nstopifnot("Hittade inte inmatningsfält (sökväg: %s)" = isTRUE(traff))',
-        js_stad(rad$sokvag), js_stad(rad$varde), js_stad(rad$sokvag)
-      ))
-    }
+    varning <- if (is.na(rad$id) || !nzchar(rad$id)) {
+      "  # OBS: sökväg via DOM-position - bräckligt, verifiera"
+    } else ""
     return(sprintf(
-      '# OBS: inmatningsfält utan id/sökväg - komplettera CSS-selektor manuellt. Värde: "%s"',
-      rad$varde
+      'textruta_inmatning(skrap, "%s", "%s"%s)%s',
+      aria_stad(css), aria_stad(rad$varde), iframe_arg(rad$iframe), varning
     ))
   }
-  
+
   NA_character_
 }
 

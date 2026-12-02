@@ -4,7 +4,7 @@
 \alias{textruta_inmatning}
 \title{Fyll i text i en textruta, direkt via JavaScript}
 \usage{
-textruta_inmatning(skrap, css, text, rensa = TRUE, iframe = NULL)
+textruta_inmatning(skrap, css, text, rensa = TRUE, iframe = NULL, timeout_finns = 10)
 }
 \arguments{
 \item{skrap}{Ett objekt skapat av starta_skrapsession().}
@@ -18,6 +18,11 @@ TRUE, dvs. \code{text} ersätter allt). Med FALSE läggs \code{text} på slutet 
 det som redan står i fältet.}
 
 \item{iframe}{Valfri CSS-selektor till ett iframe som textrutan ligger i.}
+
+\item{timeout_finns}{Max antal sekunder att vänta på att textrutan
+dyker upp i DOM:en innan funktionen ger upp (t.ex. om den renderas in
+asynkront efter ett föregående klick). Sätt till 0 för att slå av
+väntan helt och misslyckas direkt.}
 }
 \value{
 Inget (osynligt TRUE). Kastar fel om inget element hittas.

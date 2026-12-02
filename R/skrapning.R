@@ -1421,6 +1421,10 @@ valj_option_utan_event <- function(skrap, css, value, iframe = NULL) {
 #' @param value Value-attributet för det alternativ som ska väljas (se
 #'   hamta_select_options()/hamta_select_varden() för att lista värden).
 #' @param iframe Valfri CSS-selektor till ett iframe elementet ligger i.
+#' @param timeout_finns Max antal sekunder att vänta på att select-listan
+#'   dyker upp i DOM:en innan funktionen ger upp (t.ex. om den renderas in
+#'   asynkront efter ett föregående klick). Sätt till 0 för att slå av
+#'   väntan helt och misslyckas direkt.
 #'
 #' @return Inget (osynligt TRUE). Kastar fel om ingen match hittas.
 #'
@@ -1429,12 +1433,20 @@ valj_option_utan_event <- function(skrap, css, value, iframe = NULL) {
 #' valj_i_lista(skrap, "select[name='categories']", "19.4665efe718412b3921e1d45")
 #' }
 #' @export
-valj_i_lista <- function(skrap, css, value, iframe = NULL) {
+valj_i_lista <- function(skrap, css, value, iframe = NULL, timeout_finns = 10) {
   if (!inherits(skrap, "skrapsession")) {
     stop("Objektet ar inte skapat av starta_skrapsession().")
   }
   rlang::check_installed("jsonlite")
-  
+
+  if (timeout_finns > 0) {
+    finns_js <- sprintf(
+      "(function(){ %s return !!dok.querySelector(%s); })()",
+      bygg_dokument_js(iframe), jsonlite::toJSON(css, auto_unbox = TRUE)
+    )
+    vanta_kor_js(skrap, finns_js, timeout = timeout_finns)
+  }
+
   js <- sprintf(
     "(function(){
        %s
@@ -1479,6 +1491,10 @@ valj_i_lista <- function(skrap, css, value, iframe = NULL) {
 #'   TRUE, dvs. `text` ersätter allt). Med FALSE läggs `text` på slutet av
 #'   det som redan står i fältet.
 #' @param iframe Valfri CSS-selektor till ett iframe som textrutan ligger i.
+#' @param timeout_finns Max antal sekunder att vänta på att textrutan
+#'   dyker upp i DOM:en innan funktionen ger upp (t.ex. om den renderas in
+#'   asynkront efter ett föregående klick). Sätt till 0 för att slå av
+#'   väntan helt och misslyckas direkt.
 #'
 #' @return Inget (osynligt TRUE). Kastar fel om inget element hittas.
 #'
@@ -1488,12 +1504,21 @@ valj_i_lista <- function(skrap, css, value, iframe = NULL) {
 #' textruta_inmatning(sess, "#sokruta", "Dalarna")
 #' }
 #' @export
-textruta_inmatning <- function(skrap, css, text, rensa = TRUE, iframe = NULL) {
+textruta_inmatning <- function(skrap, css, text, rensa = TRUE, iframe = NULL,
+                               timeout_finns = 10) {
   if (!inherits(skrap, "skrapsession")) {
     stop("Objektet ar inte skapat av starta_skrapsession().")
   }
   rlang::check_installed("jsonlite")
-  
+
+  if (timeout_finns > 0) {
+    finns_js <- sprintf(
+      "(function(){ %s return !!dok.querySelector(%s); })()",
+      bygg_dokument_js(iframe), jsonlite::toJSON(css, auto_unbox = TRUE)
+    )
+    vanta_kor_js(skrap, finns_js, timeout = timeout_finns)
+  }
+
   js <- sprintf(
     "(function(){
        %s
