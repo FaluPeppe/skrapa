@@ -282,15 +282,29 @@ injicera_inspelning <- function(skrap) {
         document.removeEventListener('change', document.__skrapAndringsHanterare, true);
       }
 
-      // Hall koll pa senast inspelade klicks identifierande NYCKEL (inte
-      // DOM-objektet - se motivering nedan) och tidpunkt, over hela
-      // dokumentets livstid (inte bara en enskild injicering/hanterare).
-      if (typeof document.__skrapSenasteKlickTid === 'undefined') {
-        document.__skrapSenasteKlickTid = 0;
-        document.__skrapSenasteKlickNyckel = null;
-      }
-
       document.__skrapKlickHanterare = function(e) {
+        // En kryssruta/radioknapp som har en kopplad <label> (oavsett om
+        // den ligger nästlad inuti etiketten eller är kopplad via
+        // etikettens for=-attribut - .labels täcker båda, inbyggt i
+        // webbläsaren) får ALLTID ett eget click-event FRÅN WEBBLÄSAREN
+        // SJÄLV när etiketten klickas (native label->kontroll-vidarebe-
+        // fordran), helt utan ytterligare användaråtgärd. Det klicket
+        // täcks redan av klicket på etiketten (eller något inuti den),
+        // som fångas separat nedan - hoppa därför alltid över kontrollens
+        // EGET klick-event här. Tre olika försök att istället filtrera
+        // bort dubbletten i efterhand (jämföra elementets identitet,
+        // dess förälder/ättling-relation, och en logisk nyckel av
+        // id/sökväg/text - allihop inom ett kort tidsfönster) missade alla
+        // mot den här sidans webkomponenter, sannolikt för att ett
+        // internt omrender flyttar fram den vidarebefordrade händelsen
+        // längre än de antog - att inte spela in den alls löser det
+        // oavsett faktisk fördröjning.
+        if (e.target && e.target.tagName === 'INPUT' &&
+            (e.target.type === 'checkbox' || e.target.type === 'radio') &&
+            e.target.labels && e.target.labels.length > 0) {
+          return;
+        }
+
         // Ingen tag-/attributfiltrering längre: SPA-ramverk (t.ex. Svelte)
         // bygger ofta 'knappar' av <div>/<span> med klick-hanterare satta
         // via addEventListener - de har varken en klickbar tagg (a/button/
@@ -318,37 +332,8 @@ injicera_inspelning <- function(skrap) {
         }
         if (!el || el === document.body || el === document.documentElement) return;
 
-        // Klick på en <label> kopplad till en kryssruta/radioknapp gör att
-        // webbläsaren SJÄLV (helt utan ytterligare användaråtgärd) avfyrar
-        // ÄNNU ett click-event på den underliggande <input>-kontrollen
-        // (inbyggd label->kontroll-vidarebefordran, synkront i samma tick).
-        // Att jämföra DOM-OBJEKT (el === foregaende, eller el.contains())
-        // räcker inte: komponentramverk (React/Vue/Lit m.fl., vanligt i
-        // web components som exp-checkbox) rendrar ofta om sin interna DOM
-        // vid en tillståndsändring - exakt vad en ikryssning är - så den
-        // andra händelsen kan träffa en HELT NY DOM-nod som strukturellt
-        // ÄR samma kontroll (samma id/text/position) men inte samma
-        // JS-objekt. Jämför därför en LOGISK nyckel (id i första hand,
-        // annars sökvägen, annars tagg+text) byggd av samma beskriv()-
-        // anrop som ändå görs för att spara händelsen - den överlever ett
-        // sådant omrender eftersom den bygger på elementets EGENSKAPER,
-        // inte dess identitet. Ett genuint snabbt dubbelklick från
-        // användaren ligger i praktiken alltid >50ms isär, så tröskeln
-        // tappar inga riktiga klick.
-        var beskrivning = beskriv(el);
-        var nyckel = beskrivning.id || beskrivning.sokvag ||
-          (beskrivning.tag + '|' + beskrivning.text);
-
-        var nu = Date.now();
-        if (nyckel && nyckel === document.__skrapSenasteKlickNyckel &&
-            (nu - document.__skrapSenasteKlickTid) < 50) {
-          return;
-        }
-        document.__skrapSenasteKlickNyckel = nyckel;
-        document.__skrapSenasteKlickTid = nu;
-
         spara(Object.assign(
-          { hantelse: 'click', tid: nu }, beskrivning
+          { hantelse: 'click', tid: Date.now() }, beskriv(el)
         ));
       };
       document.__skrapAndringsHanterare = function(e) {
