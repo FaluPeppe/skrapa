@@ -749,6 +749,160 @@ generera_rad <- function(rad) {
   NA_character_
 }
 
+#' Hitta den längsta gemensamma prefix/suffix bland en teckenvektor (intern)
+#'
+#' Hjälpfunktioner åt grupp_upprepade_klick() - avgör hur mycket av en
+#' grupp likadana selektorer som faktiskt är gemensamt, så bara den
+#' verkligt varierande mellandelen (t.ex. en kommunkod) blir kvar.
+#'
+#' @param x En teckenvektor.
+#' @param max_langd För gemensam_suffix(): övre gräns för hur lång
+#'   suffixen får bli, så den inte överlappar en redan funnen prefix.
+#' @return En textsträng.
+#' @keywords internal
+gemensam_prefix <- function(x) {
+  kortast <- min(nchar(x))
+  for (len in kortast:0) {
+    if (len == 0) return("")
+    kandidat <- substr(x[1], 1, len)
+    if (all(substr(x, 1, len) == kandidat)) return(kandidat)
+  }
+  ""
+}
+
+#' @rdname gemensam_prefix
+#' @keywords internal
+gemensam_suffix <- function(x, max_langd) {
+  for (len in max_langd:0) {
+    if (len == 0) return("")
+    kandidat <- substr(x[1], nchar(x[1]) - len + 1, nchar(x[1]))
+    matchar <- vapply(x, function(s) {
+      identical(substr(s, nchar(s) - len + 1, nchar(s)), kandidat)
+    }, logical(1))
+    if (all(matchar)) return(kandidat)
+  }
+  ""
+}
+
+#' Slå ihop körer av likadana klicka_via_id()-rader till en purrr::walk()-loop (intern)
+#'
+#' Letar efter minst tre KONSEKUTIVA rader av formen
+#' `klicka_via_id(skrap, 'NAGOT')` (exakt samma kod runt om - samma
+#' ev. iframe-argument, samma ev. "# OBS:"-kommentar) som bara skiljer sig
+#' åt i en sammanhängande del av CSS-selektorn (t.ex. en kommunkod eller
+#' ett årtal) - vanligt när en lista med kryssrutor/alternativ spelas in
+#' en i taget, eftersom varje rad annars blir sitt eget, identiskt
+#' uppbyggda klick. Sådana körer blir istället en liten `purrr::walk()`
+#' över en vektor du enkelt kan redigera i efterhand (lägga till/ta bort
+#' värden, byta ut mot kommunnamn du själv tar fram, etc.) istället för
+#' lika många nästan identiska rader.
+#'
+#' Rör inte klicka_robust()-rader, select/input-rader eller rader som
+#' redan har # OBS:-kommentarer av annat slag (t.ex. nedladdningsrelaterade)
+#' - bara det enklaste, vanligaste fallet hanteras, så risken att slå
+#' ihop fel saker hålls låg.
+#'
+#' @param rader En teckenvektor med redan genererad kod, en rad (som kan
+#'   själv innehålla inbäddade radbrytningar) per inspelad händelse.
+#' @return En teckenvektor, kortare om någon kör slogs ihop.
+#' @keywords internal
+grupp_upprepade_klick <- function(rader) {
+  monster <- "^klicka_via_id\\(skrap, '(.+)'(.*)$"
+  delar <- regmatches(rader, regexec(monster, rader))
+  loop_raknare <- 0
+  resultat <- character(0)
+  i <- 1
+  n <- length(rader)
+
+  while (i <= n) {
+    m <- delar[[i]]
+    if (length(m) == 0) {
+      resultat <- c(resultat, rader[i])
+      i <- i + 1
+      next
+    }
+
+    # Hitta hur langt koren av rader med EXAKT samma "svans" (allt efter
+    # CSS-selektorns avslutande citattecken - ev. iframe-argument och/eller
+    # kommentar) stracker sig, med start i rad i.
+    svans <- m[3]
+    j <- i
+    css_varden <- m[2]
+    while (j < n) {
+      m2 <- delar[[j + 1]]
+      if (length(m2) == 0 || !identical(m2[3], svans)) break
+      j <- j + 1
+      css_varden <- c(css_varden, m2[2])
+    }
+
+    if (length(css_varden) >= 3) {
+      prefix <- gemensam_prefix(css_varden)
+      suffix <- gemensam_suffix(css_varden, max_langd = min(nchar(css_varden)) - nchar(prefix))
+      varden <- substr(css_varden, nchar(prefix) + 1, nchar(css_varden) - nchar(suffix))
+      # Bara en genuin mall om mellandelen faktiskt finns (inte tom) och
+      # ar unik for varje rad - annars ar det nog bara en slump att de
+      # rakar likna varandra, och radernas ordning/identitet kan sakna
+      # betydelse for att dedras ur en ihopslagen loop pa ett sakert satt.
+      if (all(nzchar(varden)) && !anyDuplicated(varden)) {
+        # prefix/suffix/varden ar utklippta ur en strang som redan var
+        # escapad for ETT enkelt citattecken runt om (aria_stad() i
+        # generera_rad()) - ett candidat av typen aria-label/title bygger
+        # dock sin css som '[aria-label="VARDE"]' med AVSIKTLIGT literala,
+        # oescapade dubbla citattecken runt sjalva attributvardet (CSS-
+        # syntax, inte R-strangescaping). Infogas de har bitarna direkt i
+        # nya dubbelciterade strangar (se nedan) maste just de dubbla
+        # citattecknen escapas pa nytt, annars avslutas den nya R-strangen
+        # i fortid och den genererade loopen blir trasig R-kod.
+        dstad <- function(x) gsub('"', '\\\\"', gsub("\\\\", "\\\\\\\\", x))
+        prefix_d <- dstad(prefix)
+        suffix_d <- dstad(suffix)
+        varden_d <- dstad(varden)
+        loop_raknare <- loop_raknare + 1
+        loop_namn <- paste0("klickvarden_", loop_raknare)
+        kommentar <- regmatches(svans, regexpr("  # OBS:.*$", svans))
+        kod_svans <- if (length(kommentar) > 0 && nzchar(kommentar)) {
+          sub("  # OBS:.*$", "", svans)
+        } else {
+          svans
+        }
+        resultat <- c(
+          resultat,
+          paste0(
+            "# ", length(varden), " likadana klick i rad ersattes med en loop - ",
+            "redigera vektorn nedan for att styra vilka varden som klickas."
+          ),
+          paste0(
+            "# OBS: varje varde ar bara den DEL av originalselektorn som ",
+            "skilde sig mellan klicken - inte nodvandigtvis t.ex. en hel ",
+            "kommunkod. Jamfor mot en ursprunglig rad om du vill lagga till ",
+            "fler varden."
+          ),
+          if (length(kommentar) > 0 && nzchar(kommentar)) {
+            paste0("# ", sub("^  # OBS: ", "", kommentar))
+          },
+          paste0(
+            loop_namn, " <- c(",
+            paste0('"', varden_d, '"', collapse = ", "),
+            ")"
+          ),
+          paste0("purrr::walk(", loop_namn, ", function(varde) {"),
+          paste0(
+            "  klicka_via_id(skrap, paste0(\"", prefix_d, "\", varde, \"", suffix_d, "\")", kod_svans
+          ),
+          "})"
+        )
+        i <- j + 1
+        next
+      }
+    }
+
+    resultat <- c(resultat, rader[i:j])
+    i <- j + 1
+  }
+
+  resultat
+}
+
 #' Generera ett komplett R-skript från en logg av inspelade händelser
 #'
 #' Klick som faktiskt bekräftades ge en nedladdning under inspelningen
@@ -771,6 +925,16 @@ generera_rad <- function(rad) {
 #' nedladdningen. Saknas `nedladdning_bekraftad`-kolumnen helt (t.ex.
 #' handredigerade/ihopklistrade omgångar, inte från gadgeten) faller
 #' funktionen tillbaka på den osäkrare textgissningen rakt av.
+#'
+#' Minst tre konsekutiva `klicka_via_id()`-rader som bara skiljer sig åt i
+#' en sammanhängande del av CSS-selektorn (vanligt när en lista med
+#' kryssrutor/alternativ spelas in en i taget, t.ex. samtliga kommuner i
+#' ett län) slås ihop till en `purrr::walk()`-loop över en namngiven
+#' vektor (`klickvarden_1`, `klickvarden_2`, ... om flera körer
+#' förekommer) - se `grupp_upprepade_klick()`. Vektorn går att redigera
+#' direkt i det genererade skriptet för att styra exakt vilka värden som
+#' klickas vid en senare körning, istället för att behöva ändra själva
+#' koden.
 #'
 #' @param handelser Tibble från lasa_av_inspelning() (kan vara flera
 #'   sammanslagna omgångar).
@@ -842,6 +1006,7 @@ generera_skript <- function(handelser, url = NULL,
 
   rader <- purrr::map_chr(purrr::transpose(handelser), rad_till_kod)
   rader <- rader[!is.na(rader)]
+  rader <- grupp_upprepade_klick(rader)
 
   har_nedladdningar <- any(handelser$ska_wrappas, na.rm = TRUE)
   
