@@ -864,7 +864,14 @@ generera_skript <- function(handelser, url = NULL,
     if (!is.null(url)) sprintf('selenider::open_url("%s", session = skrap$session)', url),
     if (har_nedladdningar) sprintf(
       'nedladdningsmapp <- "%s"  # OBS: byt till önskad mapp',
-      nedladdningsmapp
+      # Bakstreck (t.ex. fran Sys.getenv("USERPROFILE"), som pa Windows
+      # alltid innehaller bakstreck: "C:\Users\namn") maste bytas ut innan
+      # varden skrivs in som en R-strangliteral har - annars tolkar R:s
+      # egen parser t.ex. "\U" i den genererade raden som en (trasig)
+      # Unicode-escape nar skriptet senare kors, istallet for ett
+      # bokstavligt bakstreck. Framatstreck fungerar lika bra i sokvagar
+      # pa Windows och behover ingen sadan escaping.
+      gsub("\\\\", "/", nedladdningsmapp)
     ),
     ""
   )
