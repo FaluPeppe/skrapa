@@ -479,17 +479,14 @@ generera_rad <- function(rad) {
     paste(delar, collapse = " ")
   }
   
-  # Bygger ", iframe = \"...\"" om händelsen skedde i en iframe, annars "".
-  iframe_arg <- function(iframe) {
-    if (is.na(iframe) || !nzchar(iframe)) return("")
-    sprintf(', iframe = "%s"', iframe)
-  }
-  
-  # Städar ett aria-label-värde för infogning i en genererad kodrad av
-  # formen 'klicka_via_id(skrap, \'[aria-label="VÄRDE"]\')' - koden runt
-  # om använder enkla citattecken (R-strängen) med dubbla citattecken
-  # inuti (CSS-attributvärdet), så bakstreck, enkla och dubbla citattecken
-  # maste escapas (bakstreck-escape ar giltigt i bada sammanhangen).
+  # Städar ett värde för infogning i en genererad kodrad av formen
+  # 'klicka_via_id(skrap, \'[aria-label="VÄRDE"]\')' eller en DOM-sökväg
+  # som kan innehålla en CSS-escape som "\32 " (för ett id som börjar på
+  # en siffra, t.ex. "2021") - koden runt om använder enkla citattecken
+  # (R-strängen) med ibland dubbla citattecken inuti (CSS-attributvärdet),
+  # så bakstreck, enkla och dubbla citattecken måste escapas (annars
+  # tolkar R:s parser t.ex. "\32" som en OKTAL teckenescape när det
+  # genererade skriptet körs, vilket tyst förstör selektorn).
   aria_stad <- function(x) {
     if (is.na(x)) return("")
     x <- gsub("\\\\", "\\\\\\\\", x)
@@ -497,22 +494,33 @@ generera_rad <- function(rad) {
     gsub('"', '\\\\"', x)
   }
 
+  # Bygger ", iframe = \"...\"" om händelsen skedde i en iframe, annars "".
+  iframe_arg <- function(iframe) {
+    if (is.na(iframe) || !nzchar(iframe)) return("")
+    sprintf(', iframe = "%s"', aria_stad(iframe))
+  }
+
   if (rad$hantelse == "click") {
     klass_stadad <- stad_klass(rad$klass)
     ifr <- iframe_arg(rad$iframe)
 
     # Bygg textrepresentationen av EN kandidat for infogning i en
-    # klicka_robust(skrap, list(...))-rad.
+    # klicka_robust(skrap, list(...))-rad. Alla fria vardne (css/text/klass)
+    # gar via aria_stad() - en inspelad DOM-sokvag kan sjalv innehalla en
+    # CSS-escape som "\32 " (for ett id som borjar pa en siffra, t.ex.
+    # "2021"), och utan att bakstrecket dar dubblas tolkar R:s parser om
+    # det genererade skriptet kors "\32" som en OKTAL teckenescape istallet
+    # for literalt bakstreck+siffror - selektorn blir da tyst trasig.
     kandidat_till_listrad <- function(kandidat) {
       if (identical(kandidat$typ, "css")) {
-        return(sprintf("list(typ = \"css\", css = '%s')", gsub("'", "\\\\'", kandidat$css)))
+        return(sprintf("list(typ = \"css\", css = '%s')", aria_stad(kandidat$css)))
       }
       if (identical(kandidat$typ, "text")) {
-        return(sprintf('list(typ = "text", text = "%s")', kandidat$text))
+        return(sprintf('list(typ = "text", text = "%s")', aria_stad(kandidat$text)))
       }
       sprintf(
         'list(typ = "klass_text", klass = "%s", text = "%s", tag = "%s")',
-        kandidat$klass, kandidat$text, kandidat$tag
+        aria_stad(kandidat$klass), aria_stad(kandidat$text), kandidat$tag
       )
     }
 
@@ -522,13 +530,13 @@ generera_rad <- function(rad) {
     # inget (dodvikt) nar det anda inte finns nagot att falla tillbaka pa.
     kandidat_till_enkel_kod <- function(kandidat) {
       kod <- if (identical(kandidat$typ, "css")) {
-        sprintf("klicka_via_id(skrap, '%s'%s)", gsub("'", "\\\\'", kandidat$css), ifr)
+        sprintf("klicka_via_id(skrap, '%s'%s)", aria_stad(kandidat$css), ifr)
       } else if (identical(kandidat$typ, "text")) {
-        sprintf('klicka_via_text(skrap, "%s"%s)', kandidat$text, ifr)
+        sprintf('klicka_via_text(skrap, "%s"%s)', aria_stad(kandidat$text), ifr)
       } else {
         sprintf(
           'klicka_via_klass_och_text(skrap, klass = "%s", text = "%s", tag = "%s"%s)',
-          kandidat$klass, kandidat$text, kandidat$tag, ifr
+          aria_stad(kandidat$klass), aria_stad(kandidat$text), kandidat$tag, ifr
         )
       }
       if (!is.null(kandidat$varning)) {
