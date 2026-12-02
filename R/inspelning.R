@@ -677,9 +677,14 @@ generera_rad <- function(rad) {
 #' antingen säkert via ett `download`-attribut/en href mot en vanlig
 #' filtyp, eller osäkrare via ord som "Ladda ner"/"Exportera"/"Download" i
 #' elementets text eller aria-label) wrappas automatiskt i
-#' `hamta_nedladdning()` istället för ett bart klick, och numreras
-#' (`fil_1`, `fil_2`, ...) om flera förekommer. En OBS-kommentar i
-#' skriptet påminner om att träffen inte är helt säker.
+#' `hamta_nedladdning()` (i sin tur wrappad i `tryCatch()`) istället för
+#' ett bart klick, och numreras (`fil_1`, `fil_2`, ...) om flera
+#' förekommer. Misslyckas ett sådant klick (ingen fil dyker upp) skriver
+#' skriptet ut ett tydligt meddelande om VILKET klick det gällde och
+#' fortsätter till nästa rad, istället för att hela skriptet stannar -
+#' användbart bl.a. när en meny-öppnande knapp råkar flaggas som en
+#' "trolig nedladdning" (dess `aria-label` kan t.ex. innehålla "Download")
+#' trots att den bara föregår det riktiga formatvalet ett steg senare.
 #'
 #' @param handelser Tibble från lasa_av_inspelning() (kan vara flera
 #'   sammanslagna omgångar).
@@ -714,8 +719,8 @@ generera_skript <- function(handelser, url = NULL,
     }
     lank <- if (is.na(rad$href)) "okänd" else rad$href
     sprintf(
-      '# OBS: detta klick har identifierats som en TROLIG nedladdning (inte\n# helt säkert) - kontrollera att det faktiskt laddar ner en fil, och\n# ta bort hamta_nedladdning()-inslagningen nedan om det inte gör det.\nfil_%d <- hamta_nedladdning(\n  skrap,\n  trigger = function() {\n    %s\n  },\n  nedladdningsmapp = nedladdningsmapp\n)  # OBS: satt monster (t.ex. "\\\\.xlsx$") om flera filtyper kan laddas ner. Länk: %s',
-      rad$nedladdning_nr, gsub("\n", "\n    ", uttryck), lank
+      '# OBS: detta klick har identifierats som en TROLIG nedladdning (inte\n# helt säker) - kontrollera att det faktiskt laddar ner en fil. Flera\n# "TROLIG nedladdning"-klick i rad betyder ofta ett tvåstegsflöde (t.ex.\n# en meny som öppnas följt av det riktiga formatvalet) snarare än\n# ALTERNATIVA metoder för samma fil - ta i så fall bort\n# hamta_nedladdning()-inslagningen kring de steg som bara öppnar något\n# (ett rent klick räcker där) och behåll den bara kring steget som\n# faktiskt producerar en fil. tryCatch() nedan gör att skriptet\n# fortsätter även om just det här klicket inte gav någon fil, istället\n# för att hela skriptet stannar.\nfil_%d <- tryCatch(\n  hamta_nedladdning(\n    skrap,\n    trigger = function() {\n      %s\n    },\n    nedladdningsmapp = nedladdningsmapp\n  ),\n  error = function(e) {\n    message("[fil_%d] Det har klicket gav INGEN nedladdning (", conditionMessage(e), ") - fortsatter till nasta del av skriptet.")\n    NULL\n  }\n)  # OBS: satt monster (t.ex. "\\\\.xlsx$") om flera filtyper kan laddas ner. Länk: %s',
+      rad$nedladdning_nr, gsub("\n", "\n      ", uttryck), rad$nedladdning_nr, lank
     )
   }
   
@@ -742,6 +747,13 @@ generera_skript <- function(handelser, url = NULL,
     "# vilken som faktiskt träffade. Kör skriptet några gånger: visar det sig",
     "# att samma kandidat alltid vinner kan du trimma raden till en enkel",
     "# klicka_via_id()/klicka_via_text()-rad istället - se ?klicka_robust.",
+    "#",
+    "# fil_N <- tryCatch(hamta_nedladdning(...), error = ...) nedan gör att",
+    "# skriptet fortsätter (med ett tydligt meddelande) även om ett klick som",
+    "# flaggats som en TROLIG nedladdning inte gav någon fil. Flera sådana",
+    "# klick i rad betyder ofta ett tvåstegsflöde (öppna meny -> välj format)",
+    "# snarare än ALTERNATIVA metoder - ta då bort hamta_nedladdning()-",
+    "# inslagningen kring det/de steg som bara öppnar något.",
     "",
     "library(skrapa)",
     "",
