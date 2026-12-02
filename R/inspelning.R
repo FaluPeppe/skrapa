@@ -282,12 +282,12 @@ injicera_inspelning <- function(skrap) {
         document.removeEventListener('change', document.__skrapAndringsHanterare, true);
       }
 
-      // Hall koll pa senast inspelade klicks slutgiltiga element (efter
-      // klattring) och tidpunkt, over hela dokumentets livstid (inte bara
-      // en enskild injicering/hanterare) - se anvandningen nedan.
+      // Hall koll pa senast inspelade klicks identifierande NYCKEL (inte
+      // DOM-objektet - se motivering nedan) och tidpunkt, over hela
+      // dokumentets livstid (inte bara en enskild injicering/hanterare).
       if (typeof document.__skrapSenasteKlickTid === 'undefined') {
         document.__skrapSenasteKlickTid = 0;
-        document.__skrapSenasteKlickEl = null;
+        document.__skrapSenasteKlickNyckel = null;
       }
 
       document.__skrapKlickHanterare = function(e) {
@@ -322,29 +322,33 @@ injicera_inspelning <- function(skrap) {
         // webbläsaren SJÄLV (helt utan ytterligare användaråtgärd) avfyrar
         // ÄNNU ett click-event på den underliggande <input>-kontrollen
         // (inbyggd label->kontroll-vidarebefordran, synkront i samma tick).
-        // De två händelsernas e.target skiljer sig dock (label resp.
-        // input), så de klättrar INTE nödvändigtvis till samma element:
-        // ett klick mitt i en synlig textnod (t.ex. en <span> med
-        // kommunnamnet) stannar direkt (den har egen text), medan det
-        // vidarebefordrade klicket på <input> (ingen egen text) klättrar
-        // vidare upp till en OMSLUTANDE förälder (t.ex. just den <label>
-        // som innehåller spannen) - olika element, men ett förälder/
-        // ättling-par av SAMMA logiska klick. Ren identitetsjämförelse
-        // (el === foregaende) missar darfor halften av dessa dubbletter -
-        // kontrollerar istället om de ligger i varandras DOM-tradgren.
-        // Ett genuint snabbt dubbelklick fran anvandaren ligger i praktiken
-        // alltid >50ms isar, sa troskeln tappar inga riktiga klick.
+        // Att jämföra DOM-OBJEKT (el === foregaende, eller el.contains())
+        // räcker inte: komponentramverk (React/Vue/Lit m.fl., vanligt i
+        // web components som exp-checkbox) rendrar ofta om sin interna DOM
+        // vid en tillståndsändring - exakt vad en ikryssning är - så den
+        // andra händelsen kan träffa en HELT NY DOM-nod som strukturellt
+        // ÄR samma kontroll (samma id/text/position) men inte samma
+        // JS-objekt. Jämför därför en LOGISK nyckel (id i första hand,
+        // annars sökvägen, annars tagg+text) byggd av samma beskriv()-
+        // anrop som ändå görs för att spara händelsen - den överlever ett
+        // sådant omrender eftersom den bygger på elementets EGENSKAPER,
+        // inte dess identitet. Ett genuint snabbt dubbelklick från
+        // användaren ligger i praktiken alltid >50ms isär, så tröskeln
+        // tappar inga riktiga klick.
+        var beskrivning = beskriv(el);
+        var nyckel = beskrivning.id || beskrivning.sokvag ||
+          (beskrivning.tag + '|' + beskrivning.text);
+
         var nu = Date.now();
-        var forraEl = document.__skrapSenasteKlickEl;
-        if (forraEl && (nu - document.__skrapSenasteKlickTid) < 50 &&
-            (el === forraEl || el.contains(forraEl) || forraEl.contains(el))) {
+        if (nyckel && nyckel === document.__skrapSenasteKlickNyckel &&
+            (nu - document.__skrapSenasteKlickTid) < 50) {
           return;
         }
-        document.__skrapSenasteKlickEl = el;
+        document.__skrapSenasteKlickNyckel = nyckel;
         document.__skrapSenasteKlickTid = nu;
 
         spara(Object.assign(
-          { hantelse: 'click', tid: nu }, beskriv(el)
+          { hantelse: 'click', tid: nu }, beskrivning
         ));
       };
       document.__skrapAndringsHanterare = function(e) {
