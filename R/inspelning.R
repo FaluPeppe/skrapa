@@ -944,14 +944,27 @@ kor_inspelningsgadget <- function(url = NULL, nedladdningsmapp = "C:/temp/nedlad
     # inspelningen (annars har Edge ingen installning alls och nedladdningar
     # kan hamna i webblasarens vanliga nedladdningsmapp, eller blockeras).
     # Detta ar ocksa vad som gor det mojligt att nedan bekrafta VERKLIGA
-    # nedladdningar - se kanda_filer/observe-blocket - istallet for att bara
-    # gissa pa klickets text/aria-label som troligNedladdning() gor.
+    # nedladdningar - se senaste_fil_mtid/observe-blocket - istallet for
+    # att bara gissa pa klickets text/aria-label som troligNedladdning() gor.
     tryCatch(stall_in_nedladdningsmapp(skrap, nedladdningsmapp), error = function(e) {
       message("[inspelning] kunde inte stalla in nedladdningsmapp: ", conditionMessage(e))
     })
-    kanda_filer <- shiny::reactiveVal(
-      if (dir.exists(nedladdningsmapp)) list.files(nedladdningsmapp) else character(0)
-    )
+
+    # Senaste andringstidpunkten (mtime) bland filerna i nedladdningsmappen,
+    # inte bara VILKA filnamn som finns - en sida som alltid exporterar
+    # till samma, aterskapade filnamn (vanligt t.ex. mot delade natverks-
+    # mappar som redan innehaller en tidigare korknings resultat) skriver
+    # over den befintliga filen istallet for att skapa en ny: ett rent
+    # filnamns-diff (setdiff pa list.files()) ser da INGEN forandring alls,
+    # eftersom samma namn redan fanns i mappen sedan tidigare. mtime andras
+    # alltid vid en skrivning/overskrivning, sa den fangar aven detta fall.
+    las_senaste_mtid <- function(mapp) {
+      if (!dir.exists(mapp)) return(-Inf)
+      info <- suppressWarnings(file.info(list.files(mapp, full.names = TRUE)))
+      if (nrow(info) == 0) return(-Inf)
+      suppressWarnings(max(as.numeric(info$mtime), na.rm = TRUE))
+    }
+    senaste_fil_mtid <- shiny::reactiveVal(las_senaste_mtid(nedladdningsmapp))
 
     pausad <- shiny::reactiveVal(FALSE)
     senaste_fel <- shiny::reactiveVal(NULL)
@@ -1019,28 +1032,26 @@ kor_inspelningsgadget <- function(url = NULL, nedladdningsmapp = "C:/temp/nedlad
         handelser(dplyr::bind_rows(handelser(), nya))
       }
 
-      # Bekraftar faktiska nedladdningar: dyker en ny fil (fardig eller
-      # pabörjad, ".crdownload"/".tmp" raknas ocksa - sjalva paborjandet
-      # bevisar att klicket startade en nedladdning, aven om den inte hunnit
-      # bli klar an) upp i nedladdningsmappen sedan forra kollen, markeras
-      # det senaste ej redan bekraftade klicket som en VERKLIG nedladdning.
-      # generera_skript() anvander detta istallet for troligNedladdning()s
-      # textgissning for att avgora vilka klick som ska wrappas i
-      # hamta_nedladdning() - sa en meny-oppnande knapp som rakar ha ett
-      # ord som "download" i sin aria-label (men aldrig sjalv producerar en
-      # fil) slipper felaktigt wrappas och ge ett oskyldigt men forvirrande
-      # "ingen nedladdning"-fel i det genererade skriptet.
-      if (dir.exists(nedladdningsmapp)) {
-        nu_filer <- tryCatch(list.files(nedladdningsmapp), error = function(e) character(0))
-        nya_filer <- setdiff(nu_filer, kanda_filer())
-        if (length(nya_filer) > 0) {
-          kanda_filer(nu_filer)
-          df <- handelser()
-          ej_bekraftade <- which(df$hantelse == "click" & is.na(df$nedladdning_bekraftad))
-          if (length(ej_bekraftade) > 0) {
-            df$nedladdning_bekraftad[max(ej_bekraftade)] <- TRUE
-            handelser(df)
-          }
+      # Bekraftar faktiska nedladdningar: andras senaste mtime bland
+      # filerna i nedladdningsmappen sedan forra kollen (en ny fil dyker
+      # upp - fardig eller pabörjad, ".crdownload"/".tmp" raknas ocksa -
+      # ELLER en BEFINTLIG fil skrivs over, t.ex. nar en sida alltid
+      # exporterar till samma aterskapade filnamn i en redan anvand mapp),
+      # markeras det senaste ej redan bekraftade klicket som en VERKLIG
+      # nedladdning. generera_skript() anvander detta istallet for
+      # troligNedladdning()s textgissning for att avgora vilka klick som
+      # ska wrappas i hamta_nedladdning() - sa en meny-oppnande knapp som
+      # rakar ha ett ord som "download" i sin aria-label (men aldrig sjalv
+      # producerar en fil) slipper felaktigt wrappas och ge ett oskyldigt
+      # men forvirrande "ingen nedladdning"-fel i det genererade skriptet.
+      nu_mtid <- las_senaste_mtid(nedladdningsmapp)
+      if (nu_mtid > senaste_fil_mtid()) {
+        senaste_fil_mtid(nu_mtid)
+        df <- handelser()
+        ej_bekraftade <- which(df$hantelse == "click" & is.na(df$nedladdning_bekraftad))
+        if (length(ej_bekraftade) > 0) {
+          df$nedladdning_bekraftad[max(ej_bekraftade)] <- TRUE
+          handelser(df)
         }
       }
     })

@@ -141,6 +141,11 @@ fil <- hamta_nedladdning(
 # fil innehåller nu sökvägen till den nedladdade filen
 ```
 
+På en IT-styrd jobbdator kan `nedladdningsmapp` behöva peka på din
+**faktiska** nedladdningsmapp istället för en godtycklig sökväg som
+`"C:/temp/nedladdningar"` - se avsnittet om det under "Vanliga problem"
+nedan om filer verkar laddas ner men ändå inte hittas.
+
 ### Flera filer på en gång
 
 Om en sida listar flera nedladdningsbara filer (t.ex. en rapport per år):
@@ -221,6 +226,27 @@ pak::pak("FaluPeppe/skrapa")
 
 och starta om R innan du kör `library(skrapa)` igen - ett redan inläst
 paket uppdateras inte av en ominstallation i samma R-session.
+
+**`hamta_nedladdning()` ger "Ingen nedladdning blev klar..." trots att
+filen faktiskt laddades ner** (eller: `kor_inspelningsgadget()` bekräftar
+aldrig en nedladdning som "TROLIG", trots att du väntat in den innan du
+tryckte Done) - kontrollera var filen FAKTISKT hamnade (högerklicka på
+nedladdningen i webbläsarens nedladdningsfält och välj "Visa i mapp").
+Är det en annan mapp än den du angav i `nedladdningsmapp`, har din dators
+IT-policy (vanligt på styrda jobbdatorer) låst nedladdningar till en fast
+plats - webbläsaren accepterar då tyst inte vår begäran om att spara
+någon annanstans, och väntar man på filen i fel mapp dyker den förstås
+aldrig upp där. Lösningen är att alltid peka `nedladdningsmapp` mot den
+mapp nedladdningar faktiskt hamnar i på din dator, t.ex.:
+
+```r
+nedladdningsmapp <- file.path(Sys.getenv("USERPROFILE"), "Downloads")
+```
+
+`file.path(Sys.getenv("USERPROFILE"), "Downloads")` är att föredra
+framför att skriva sökvägen för hand (t.ex. `"C:/Users/ditt.namn/Downloads"`)
+- den fungerar på vilken dator/användare som helst, så du slipper
+hårdkoda ditt eget användarnamn i skript du delar med kollegor.
 
 **Edge/Chrome startar inte, eller AppLocker/gruppolicy blockerar**
 Kör `testa_skrapmiljo()` - den talar om exakt vilket steg som failar och
