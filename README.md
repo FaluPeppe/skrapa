@@ -206,6 +206,22 @@ kor_inspelningsgadget(url = "...", hojd = 1800, bredd = 2200)
 skrap <- starta_skrapsession(headless = FALSE, hojd = 1800, bredd = 2200)
 ```
 
+**En uppdatering av paketet verkar inte slå igenom** (t.ex. en ny funktion
+ger `could not find function`, eller `exists("klicka_robust")` ger FALSE
+trots att du precis kört `pak::pak("FaluPeppe/skrapa")`). `pak` cachar
+byggda paket och jämför ibland bara versionsnumret i `DESCRIPTION` - har
+det inte höjts kan `pak` tro att en gammal, cachad version redan är
+"den senaste" och strunta i att hämta den faktiska nya koden, även om
+rätt commit anges i loggen. Tvinga fram en ren installation:
+
+```r
+pak::cache_clean()
+pak::pak("FaluPeppe/skrapa")
+```
+
+och starta om R innan du kör `library(skrapa)` igen - ett redan inläst
+paket uppdateras inte av en ominstallation i samma R-session.
+
 **Edge/Chrome startar inte, eller AppLocker/gruppolicy blockerar**
 Kör `testa_skrapmiljo()` - den talar om exakt vilket steg som failar och
 vad du (eller din IT-avdelning) behöver göra åt det.
