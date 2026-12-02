@@ -43,4 +43,14 @@ oftast är ett menyöppnande mellansteg snarare än själva nedladdningen.
 Saknas \code{nedladdning_bekraftad}-kolumnen helt (t.ex.
 handredigerade/ihopklistrade omgångar, inte från gadgeten) faller
 funktionen tillbaka på den osäkrare textgissningen rakt av.
+
+Minst tre konsekutiva \code{klicka_via_id()}-rader som bara skiljer sig åt
+i en sammanhängande del av CSS-selektorn (vanligt när en lista med
+kryssrutor/alternativ spelas in en i taget, t.ex. samtliga kommuner i ett
+län) slås ihop till en \code{purrr::walk()}-loop över en namngiven vektor
+(\code{klickvarden_1}, \code{klickvarden_2}, ... om flera körer
+förekommer) - se \code{grupp_upprepade_klick()}. Vektorn går att redigera
+direkt i det genererade skriptet för att styra exakt vilka värden som
+klickas vid en senare körning, istället för att behöva ändra själva
+koden.
 }

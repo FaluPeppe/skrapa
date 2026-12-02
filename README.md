@@ -129,6 +129,32 @@ Trimma då bort resten och ersätt raden med en enkel
 `klicka_via_id()`/`klicka_via_text()`-rad istället - ingen anledning
 att släpa med kandidater som ändå aldrig används.
 
+### Upprepade klick blir en loop
+
+Spelar du in flera likadana klick i rad (t.ex. att kryssa i varje
+kommun i en lång lista en i taget) upptäcker inspelningen det
+automatiskt och skriver istället en `purrr::walk()`-loop över en
+redigerbar vektor, i stället för lika många nästan identiska rader:
+
+```r
+# 15 likadana klick i rad ersattes med en loop - redigera vektorn
+# nedan for att styra vilka varden som klickas.
+klickvarden_1 <- c("21", "23", "26", "29", "31", "34", "39", "61", "62",
+                    "80", "81", "82", "83", "84", "85")
+purrr::walk(klickvarden_1, function(varde) {
+  klicka_via_id(skrap, paste0("#\\32 0", varde, " > div:nth-of-type(1) > label:nth-of-type(1)"))
+})
+```
+
+Lägg till eller ta bort värden i vektorn för att styra exakt vilka
+alternativ som klickas nästa gång du kör skriptet - utan att röra
+själva loop-koden. Observera att varje värde bara är den **del** av
+den ursprungliga selektorn som skilde sig mellan klicken (här: de sista
+två siffrorna i en kommunkod) - inte nödvändigtvis hela t.ex.
+kommunkoden eller -namnet. Jämför mot ett ursprungligt klick (eller
+`inspektera_kontroller()`/`visa_kontroller()`) om du vill räkna ut
+vilket värde som hör ihop med vilket alternativ.
+
 
 ### Ladda ner filer
 
