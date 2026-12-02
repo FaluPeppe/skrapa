@@ -507,14 +507,27 @@ stang_skrapsession <- function(skrap) {
           "'handle_read_frame error ... anslutningen tvingades stänga' ",
           "kan visas här - det är ofarligt och betyder bara att ",
           "webbläsarprocessen stängdes innan anslutningen hann kopplas ner snyggt.")
-  
-  # Stang i ratt ordning: selenider -> chromote -> sjalva Edge-processen.
+
+  # Dodar webblasarprocessen DIREKT, istallet for att forst be den stanga
+  # sig snyggt via CDP (selenider::close_session()/chrom$close(), dvs
+  # Browser.close) och vanta in hela avstangningssekvensen - Edge/Chrome
+  # flushar profil, stanger tillagg/GPU-process m.m. innan den faktiskt
+  # avslutas, vilket pa Windows ofta tar flera sekunder. Helt onodig vantan
+  # har: profil_dir tas anda bort direkt efter, sa det finns ingenting att
+  # flusha som vi bryr oss om. process$kill() dodar hela processtradet
+  # (Chrome/Edge koras i en Windows job object pa sina underprocesser), sa
+  # inga kvarlevande GPU-/renderarprocesser blir over av den snabbare vagen.
+  if (!is.null(skrap$process) && skrap$process$is_alive()) {
+    skrap$process$kill()
+  }
+
+  # Stadar R-sidans anslutningsobjekt i efterhand - processen ar redan
+  # dod, sa detta ar bara stadning, inte en vantan pa webblasaren.
   # Websocket-lagret under chromote loggar annars en ofarlig
-  # "handle_read_frame error ... 10054"-rad om Edge-processen doodas innan
-  # anslutningen hunnit koppla ned snyggt. Vi ger nedkopplingen en kort
-  # respit och fangar stderr under tiden for att halla utskriften borta.
-  # (Utskriften kommer fran ett C++-bibliotek, inte som ett R-warning, sa
-  # suppressWarnings() biter inte - darfor sink() pa stderr.)
+  # "handle_read_frame error ... 10054"-rad nar anslutningen upptacker att
+  # processen forsvann. Vi fangar stderr under tiden for att halla
+  # utskriften borta (den kommer fran ett C++-bibliotek, inte som ett
+  # R-warning, sa suppressWarnings() biter inte - darfor sink() pa stderr).
   tyst <- function(expr) {
     tmp <- tempfile()
     con <- file(tmp, open = "wt")
@@ -526,17 +539,12 @@ stang_skrapsession <- function(skrap) {
     }, add = TRUE)
     try(expr, silent = TRUE)
   }
-  
+
   tyst({
     selenider::close_session(skrap$session)
     skrap$chrom$close()
-    Sys.sleep(0.5)  # lat websocket-nedkopplingen slutforas
   })
-  
-  if (!is.null(skrap$process) && skrap$process$is_alive()) {
-    skrap$process$kill()
-  }
-  
+
   if (dir.exists(skrap$profil_dir)) {
     unlink(skrap$profil_dir, recursive = TRUE, force = TRUE)
   }

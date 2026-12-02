@@ -1,6 +1,6 @@
 Package: skrapa
 Title: Verktyg för webbskrapning med chromote/selenider
-Version: 0.2.0
+Version: 0.3.0
 Authors@R:
     person("Peter", "Efternamn", email = "peter@example.se", role = c("aut", "cre"))
 Description: Samlade funktioner för att bygga och köra webbskrapningsskript

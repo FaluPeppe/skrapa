@@ -672,19 +672,26 @@ generera_rad <- function(rad) {
 
 #' Generera ett komplett R-skript från en logg av inspelade händelser
 #'
-#' Klick som ser ut att trigga en nedladdning (identifierat vid
-#' inspelningstillfället - se `troligNedladdning()` i injicera_inspelning():
-#' antingen säkert via ett `download`-attribut/en href mot en vanlig
-#' filtyp, eller osäkrare via ord som "Ladda ner"/"Exportera"/"Download" i
-#' elementets text eller aria-label) wrappas automatiskt i
+#' Klick som faktiskt bekräftades ge en nedladdning under inspelningen
+#' (kör via `kor_inspelningsgadget()`: en ny fil sågs dyka upp i
+#' nedladdningsmappen - se observe-blocket i `kor_inspelningsgadget()`,
+#' kolumnen `nedladdning_bekraftad`) wrappas automatiskt i
 #' `hamta_nedladdning()` (i sin tur wrappad i `tryCatch()`) istället för
 #' ett bart klick, och numreras (`fil_1`, `fil_2`, ...) om flera
-#' förekommer. Misslyckas ett sådant klick (ingen fil dyker upp) skriver
-#' skriptet ut ett tydligt meddelande om VILKET klick det gällde och
-#' fortsätter till nästa rad, istället för att hela skriptet stannar -
-#' användbart bl.a. när en meny-öppnande knapp råkar flaggas som en
-#' "trolig nedladdning" (dess `aria-label` kan t.ex. innehålla "Download")
-#' trots att den bara föregår det riktiga formatvalet ett steg senare.
+#' förekommer. Misslyckas ett sådant klick vid en senare körning (ingen
+#' fil dyker upp) skriver skriptet ut ett tydligt meddelande om VILKET
+#' klick det gällde och fortsätter till nästa rad, istället för att hela
+#' skriptet stannar.
+#'
+#' Klick som bara *misstänks* vara en nedladdning (identifierat via
+#' `troligNedladdning()` i `injicera_inspelning()`: ord som "Ladda
+#' ner"/"Exportera"/"Download" i elementets text/aria-label/title, men
+#' ingen fil observerades faktiskt dyka upp under inspelningen) wrappas
+#' INTE automatiskt - bara en `# OBS:`-kommentar läggs till, eftersom
+#' detta oftast är ett menyöppnande mellansteg snarare än själva
+#' nedladdningen. Saknas `nedladdning_bekraftad`-kolumnen helt (t.ex.
+#' handredigerade/ihopklistrade omgångar, inte från gadgeten) faller
+#' funktionen tillbaka på den osäkrare textgissningen rakt av.
 #'
 #' @param handelser Tibble från lasa_av_inspelning() (kan vara flera
 #'   sammanslagna omgångar).
@@ -700,34 +707,64 @@ generera_skript <- function(handelser, url = NULL,
     return("# Inga händelser inspelade ännu.")
   }
   rlang::check_installed("purrr", reason = "for att generera skriptet")
-  
+
+  # Avgor VILKA klick som ska wrappas i hamta_nedladdning(). Kommer
+  # handelser fran kor_inspelningsgadget() finns kolumnen
+  # nedladdning_bekraftad - satt TRUE bara om en fil faktiskt sags dyka upp
+  # i nedladdningsmappen under inspelningen (se observe-blocket i
+  # kor_inspelningsgadget()). Den är ett mycket starkare facit än
+  # troligNedladdning()s textgissning (kolumnen nedladdning) och används då
+  # istället, så t.ex. en meny-öppnande knapp som råkar ha ordet "download"
+  # i sin aria-label men aldrig själv ger en fil slipper wrappas i onödan.
+  # Saknas kolumnen helt (handelser kommer inte från gadgeten, t.ex.
+  # handredigerade/ihopklistrade omgångar) faller vi tillbaka på den gamla
+  # textgissningen rakt av, som förut.
+  har_facit <- "nedladdning_bekraftad" %in% names(handelser)
+  handelser$ska_wrappas <- if (har_facit) {
+    !is.na(handelser$nedladdning_bekraftad) & handelser$nedladdning_bekraftad
+  } else {
+    handelser$nedladdning
+  }
+
   # Numrerar nedladdningarna i den ordning de spelades in (1, 2, 3, ...),
   # så flera nedladdningar i samma inspelning får unika variabelnamn
   # (fil_1, fil_2, ...) i det genererade skriptet.
   handelser$nedladdning_nr <- cumsum(
-    handelser$hantelse == "click" & handelser$nedladdning
+    handelser$hantelse == "click" & handelser$ska_wrappas
   )
-  
+
   rad_till_kod <- function(rad) {
     uttryck <- generera_rad(rad)
     if (is.na(uttryck)) return(NA_character_)
     # Bara wrappa faktisk kod - inte # OBS:-kommentarer där inget kunde
     # genereras (då finns ju inget klick att trigga nedladdningen med).
-    if (!identical(rad$hantelse, "click") || !isTRUE(rad$nedladdning) ||
-        grepl("^\\s*#", uttryck)) {
+    if (!identical(rad$hantelse, "click") || grepl("^\\s*#", uttryck)) {
+      return(uttryck)
+    }
+    if (!isTRUE(rad$ska_wrappas)) {
+      # Flaggades av troligNedladdning() men ingen fil observerades under
+      # inspelningen (bara relevant när har_facit - annars hade raden
+      # redan wrappats ovan) - sannolikt ett menyöppnande mellansteg.
+      if (isTRUE(rad$nedladdning)) {
+        return(sprintf(
+          '%s\n# OBS: klickets text/aria-label/title innehöll ett\n# nedladdningsrelaterat ord ("ladda ner"/"export"/"download"), men ingen\n# fil observerades faktiskt laddas ner under inspelningen - sannolikt\n# bara ett menyöppnande mellansteg (t.ex. en meny som öppnas innan det\n# riktiga formatvalet). Wrappa klicket manuellt i hamta_nedladdning()\n# om det ÄR tänkt att ladda ner en fil själv - se ?hamta_nedladdning.',
+          uttryck
+        ))
+      }
       return(uttryck)
     }
     lank <- if (is.na(rad$href)) "okänd" else rad$href
     sprintf(
-      '# OBS: detta klick har identifierats som en TROLIG nedladdning (inte\n# helt säker) - kontrollera att det faktiskt laddar ner en fil. Flera\n# "TROLIG nedladdning"-klick i rad betyder ofta ett tvåstegsflöde (t.ex.\n# en meny som öppnas följt av det riktiga formatvalet) snarare än\n# ALTERNATIVA metoder för samma fil - ta i så fall bort\n# hamta_nedladdning()-inslagningen kring de steg som bara öppnar något\n# (ett rent klick räcker där) och behåll den bara kring steget som\n# faktiskt producerar en fil. tryCatch() nedan gör att skriptet\n# fortsätter även om just det här klicket inte gav någon fil, istället\n# för att hela skriptet stannar.\nfil_%d <- tryCatch(\n  hamta_nedladdning(\n    skrap,\n    trigger = function() {\n      %s\n    },\n    nedladdningsmapp = nedladdningsmapp\n  ),\n  error = function(e) {\n    message("[fil_%d] Det har klicket gav INGEN nedladdning (", conditionMessage(e), ") - fortsatter till nasta del av skriptet.")\n    NULL\n  }\n)  # OBS: satt monster (t.ex. "\\\\.xlsx$") om flera filtyper kan laddas ner. Länk: %s',
+      '# OBS: detta klick %s - kontrollera att det faktiskt laddar ner en\n# fil. Flera sådana klick i rad betyder ofta ett tvåstegsflöde (t.ex.\n# en meny som öppnas följt av det riktiga formatvalet) snarare än\n# ALTERNATIVA metoder för samma fil - ta i så fall bort\n# hamta_nedladdning()-inslagningen kring de steg som bara öppnar något\n# (ett rent klick räcker där) och behåll den bara kring steget som\n# faktiskt producerar en fil. tryCatch() nedan gör att skriptet\n# fortsätter även om just det här klicket inte gav någon fil, istället\n# för att hela skriptet stannar.\nfil_%d <- tryCatch(\n  hamta_nedladdning(\n    skrap,\n    trigger = function() {\n      %s\n    },\n    nedladdningsmapp = nedladdningsmapp\n  ),\n  error = function(e) {\n    message("[fil_%d] Det har klicket gav INGEN nedladdning (", conditionMessage(e), ") - fortsatter till nasta del av skriptet.")\n    NULL\n  }\n)  # OBS: satt monster (t.ex. "\\\\.xlsx$") om flera filtyper kan laddas ner. Länk: %s',
+      if (har_facit) "sags faktiskt ge en fil under inspelningen" else "har identifierats som en TROLIG nedladdning (inte helt säker)",
       rad$nedladdning_nr, gsub("\n", "\n      ", uttryck), rad$nedladdning_nr, lank
     )
   }
-  
+
   rader <- purrr::map_chr(purrr::transpose(handelser), rad_till_kod)
   rader <- rader[!is.na(rader)]
-  
-  har_nedladdningar <- any(handelser$nedladdning, na.rm = TRUE)
+
+  har_nedladdningar <- any(handelser$ska_wrappas, na.rm = TRUE)
   
   huvud <- c(
     "# Automatiskt genererat utkast. klicka_via_*()-anropen väntar redan in",
@@ -748,12 +785,13 @@ generera_skript <- function(handelser, url = NULL,
     "# att samma kandidat alltid vinner kan du trimma raden till en enkel",
     "# klicka_via_id()/klicka_via_text()-rad istället - se ?klicka_robust.",
     "#",
-    "# fil_N <- tryCatch(hamta_nedladdning(...), error = ...) nedan gör att",
-    "# skriptet fortsätter (med ett tydligt meddelande) även om ett klick som",
-    "# flaggats som en TROLIG nedladdning inte gav någon fil. Flera sådana",
-    "# klick i rad betyder ofta ett tvåstegsflöde (öppna meny -> välj format)",
-    "# snarare än ALTERNATIVA metoder - ta då bort hamta_nedladdning()-",
-    "# inslagningen kring det/de steg som bara öppnar något.",
+    "# fil_N <- tryCatch(hamta_nedladdning(...), error = ...) läggs bara in",
+    "# runt klick där en fil faktiskt sågs dyka upp i nedladdningsmappen",
+    "# under inspelningen (spelades den in via kor_inspelningsgadget()) -",
+    "# ett rent menyöppnande klick som råkar ha ett nedladdningsrelaterat",
+    "# ord i sin text/aria-label wrappas numera INTE i onödan. tryCatch()",
+    "# gör ändå att skriptet fortsätter (med ett tydligt meddelande) om",
+    "# ett sådant klick oväntat inte ger någon fil vid en senare körning.",
     "",
     "library(skrapa)",
     "",
@@ -836,7 +874,20 @@ kor_inspelningsgadget <- function(url = NULL, nedladdningsmapp = "C:/temp/nedlad
       selenider::open_url(url, session = skrap$session)
     }
     injicera_inspelning(skrap)
-    
+
+    # Slar pa riktiga nedladdningar till nedladdningsmapp redan under
+    # inspelningen (annars har Edge ingen installning alls och nedladdningar
+    # kan hamna i webblasarens vanliga nedladdningsmapp, eller blockeras).
+    # Detta ar ocksa vad som gor det mojligt att nedan bekrafta VERKLIGA
+    # nedladdningar - se kanda_filer/observe-blocket - istallet for att bara
+    # gissa pa klickets text/aria-label som troligNedladdning() gor.
+    tryCatch(stall_in_nedladdningsmapp(skrap, nedladdningsmapp), error = function(e) {
+      message("[inspelning] kunde inte stalla in nedladdningsmapp: ", conditionMessage(e))
+    })
+    kanda_filer <- shiny::reactiveVal(
+      if (dir.exists(nedladdningsmapp)) list.files(nedladdningsmapp) else character(0)
+    )
+
     pausad <- shiny::reactiveVal(FALSE)
     senaste_fel <- shiny::reactiveVal(NULL)
     handelser <- shiny::reactiveVal(
@@ -848,7 +899,8 @@ kor_inspelningsgadget <- function(url = NULL, nedladdningsmapp = "C:/temp/nedlad
         text_antal = double(), klass_text_antal = double(),
         aria_label = character(), aria_label_antal = double(),
         title = character(), title_antal = double(),
-        href = character(), nedladdning = logical()
+        href = character(), nedladdning = logical(),
+        nedladdning_bekraftad = logical()
       )
     )
     
@@ -901,8 +953,33 @@ kor_inspelningsgadget <- function(url = NULL, nedladdningsmapp = "C:/temp/nedlad
       if (!is.null(nya) && nrow(nya) > 0) {
         handelser(dplyr::bind_rows(handelser(), nya))
       }
+
+      # Bekraftar faktiska nedladdningar: dyker en ny fil (fardig eller
+      # pabörjad, ".crdownload"/".tmp" raknas ocksa - sjalva paborjandet
+      # bevisar att klicket startade en nedladdning, aven om den inte hunnit
+      # bli klar an) upp i nedladdningsmappen sedan forra kollen, markeras
+      # det senaste ej redan bekraftade klicket som en VERKLIG nedladdning.
+      # generera_skript() anvander detta istallet for troligNedladdning()s
+      # textgissning for att avgora vilka klick som ska wrappas i
+      # hamta_nedladdning() - sa en meny-oppnande knapp som rakar ha ett
+      # ord som "download" i sin aria-label (men aldrig sjalv producerar en
+      # fil) slipper felaktigt wrappas och ge ett oskyldigt men forvirrande
+      # "ingen nedladdning"-fel i det genererade skriptet.
+      if (dir.exists(nedladdningsmapp)) {
+        nu_filer <- tryCatch(list.files(nedladdningsmapp), error = function(e) character(0))
+        nya_filer <- setdiff(nu_filer, kanda_filer())
+        if (length(nya_filer) > 0) {
+          kanda_filer(nu_filer)
+          df <- handelser()
+          ej_bekraftade <- which(df$hantelse == "click" & is.na(df$nedladdning_bekraftad))
+          if (length(ej_bekraftade) > 0) {
+            df$nedladdning_bekraftad[max(ej_bekraftade)] <- TRUE
+            handelser(df)
+          }
+        }
+      }
     })
-    
+
     output$status_rad <- shiny::renderText({
       fel <- senaste_fel()
       if (is.null(fel)) "Status: OK" else paste("Status: senaste fel -", fel)

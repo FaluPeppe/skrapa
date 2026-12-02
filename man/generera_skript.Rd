@@ -24,17 +24,23 @@ Default en platshållarsökväg att byta ut.}
 En sammanhängande textsträng med R-kod.
 }
 \description{
-Klick som ser ut att trigga en nedladdning (identifierat vid
-inspelningstillfället - se \code{troligNedladdning()} i injicera_inspelning():
-antingen säkert via ett \code{download}-attribut/en href mot en vanlig
-filtyp, eller osäkrare via ord som "Ladda ner"/"Exportera"/"Download" i
-elementets text eller aria-label) wrappas automatiskt i
-\code{hamta_nedladdning()} (i sin tur wrappad i \code{tryCatch()}) istället för
-ett bart klick, och numreras (\code{fil_1}, \code{fil_2}, ...) om flera
-förekommer. Misslyckas ett sådant klick (ingen fil dyker upp) skriver
+Klick som faktiskt bekräftades ge en nedladdning under inspelningen
+(kör via \code{kor_inspelningsgadget()}: en ny fil sågs dyka upp i
+nedladdningsmappen, kolumnen \code{nedladdning_bekraftad}) wrappas
+automatiskt i \code{hamta_nedladdning()} (i sin tur wrappad i
+\code{tryCatch()}) istället för ett bart klick, och numreras
+(\code{fil_1}, \code{fil_2}, ...) om flera förekommer. Misslyckas ett
+sådant klick vid en senare körning (ingen fil dyker upp) skriver
 skriptet ut ett tydligt meddelande om VILKET klick det gällde och
-fortsätter till nästa rad, istället för att hela skriptet stannar -
-användbart bl.a. när en meny-öppnande knapp råkar flaggas som en
-"trolig nedladdning" (dess \code{aria-label} kan t.ex. innehålla "Download")
-trots att den bara föregår det riktiga formatvalet ett steg senare.
+fortsätter till nästa rad, istället för att hela skriptet stannar.
+
+Klick som bara \emph{misstänks} vara en nedladdning (identifierat via
+\code{troligNedladdning()} i \code{injicera_inspelning()}: ord som "Ladda
+ner"/"Exportera"/"Download" i elementets text/aria-label/title, men ingen
+fil observerades faktiskt dyka upp under inspelningen) wrappas INTE
+automatiskt - bara en \verb{# OBS:}-kommentar läggs till, eftersom detta
+oftast är ett menyöppnande mellansteg snarare än själva nedladdningen.
+Saknas \code{nedladdning_bekraftad}-kolumnen helt (t.ex.
+handredigerade/ihopklistrade omgångar, inte från gadgeten) faller
+funktionen tillbaka på den osäkrare textgissningen rakt av.
 }
