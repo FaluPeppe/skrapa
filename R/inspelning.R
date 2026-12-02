@@ -958,11 +958,22 @@ kor_inspelningsgadget <- function(url = NULL, nedladdningsmapp = "C:/temp/nedlad
     # filnamns-diff (setdiff pa list.files()) ser da INGEN forandring alls,
     # eftersom samma namn redan fanns i mappen sedan tidigare. mtime andras
     # alltid vid en skrivning/overskrivning, sa den fangar aven detta fall.
+    # Hela kroppen i tryCatch: det här kors vid varje pollning (var 500:e
+    # ms), och ett ofangat fel i ett shiny::observe()-block far hela
+    # blocket - inklusive injicera_inspelning()/lasa_av_inspelning() ovan
+    # - att sluta kora permanent. En mapp pa en natverksenhet (vanligt for
+    # nedladdningsmapp pa jobbdatorer) kan tillfalligt bli otillganglig
+    # (kort avbrott, latens) utan att det ska fa HELA inspelningen att dö.
     las_senaste_mtid <- function(mapp) {
-      if (!dir.exists(mapp)) return(-Inf)
-      info <- suppressWarnings(file.info(list.files(mapp, full.names = TRUE)))
-      if (nrow(info) == 0) return(-Inf)
-      suppressWarnings(max(as.numeric(info$mtime), na.rm = TRUE))
+      tryCatch({
+        if (!dir.exists(mapp)) return(-Inf)
+        info <- suppressWarnings(file.info(list.files(mapp, full.names = TRUE)))
+        if (nrow(info) == 0) return(-Inf)
+        suppressWarnings(max(as.numeric(info$mtime), na.rm = TRUE))
+      }, error = function(e) {
+        message("[inspelning] kunde inte lasa nedladdningsmappen: ", conditionMessage(e))
+        -Inf
+      })
     }
     senaste_fil_mtid <- shiny::reactiveVal(las_senaste_mtid(nedladdningsmapp))
 
