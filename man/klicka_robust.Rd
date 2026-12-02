@@ -91,4 +91,3 @@ klicka_robust(skrap, list(
 ))
 }
 }
-</content>
