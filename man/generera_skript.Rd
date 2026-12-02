@@ -29,7 +29,12 @@ inspelningstillfället - se \code{troligNedladdning()} i injicera_inspelning():
 antingen säkert via ett \code{download}-attribut/en href mot en vanlig
 filtyp, eller osäkrare via ord som "Ladda ner"/"Exportera"/"Download" i
 elementets text eller aria-label) wrappas automatiskt i
-\code{hamta_nedladdning()} istället för ett bart klick, och numreras
-(\code{fil_1}, \code{fil_2}, ...) om flera förekommer. En OBS-kommentar i
-skriptet påminner om att träffen inte är helt säker.
+\code{hamta_nedladdning()} (i sin tur wrappad i \code{tryCatch()}) istället för
+ett bart klick, och numreras (\code{fil_1}, \code{fil_2}, ...) om flera
+förekommer. Misslyckas ett sådant klick (ingen fil dyker upp) skriver
+skriptet ut ett tydligt meddelande om VILKET klick det gällde och
+fortsätter till nästa rad, istället för att hela skriptet stannar -
+användbart bl.a. när en meny-öppnande knapp råkar flaggas som en
+"trolig nedladdning" (dess \code{aria-label} kan t.ex. innehålla "Download")
+trots att den bara föregår det riktiga formatvalet ett steg senare.
 }
