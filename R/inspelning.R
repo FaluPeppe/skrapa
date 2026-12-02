@@ -286,7 +286,7 @@ injicera_inspelning <- function(skrap) {
         // Hoppa over klick som sidans EGEN JavaScript utlost programmatiskt
         // (t.ex. document.createElement('a').click() for att trigga en
         // nedladdning fran en Blob-URL - ett vanligt monster, och exakt
-        // vad t.ex. en dold "#invisible-export-download-link" anvands
+        // vad t.ex. en dold '#invisible-export-download-link' anvands
         // till) - sadana ar ingen anvandaraktion alls, bara en sidoeffekt
         // av ett tidigare riktigt klick som redan fangas separat. Utan
         // den har sparas de anda in som ett eget, extra klick i inspel-
