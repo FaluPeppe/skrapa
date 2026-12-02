@@ -15,7 +15,9 @@ En textrad med R-kod, eller NA om händelsen ska hoppas över.
 \description{
 För klick: samlar ALLA identifierare som faktiskt bekräftades vara
 unika vid inspelningstillfället (inte bara den "bästa") i fallande
-tillförlitlighetsordning - id (unikt per HTML-spec), aria-label,
+tillförlitlighetsordning - id (bekräftat unikt - HTML-specen kräver
+det, men vissa sidor bryter mot det, så det kontrolleras precis som
+övriga identifierare nedan), aria-label,
 title (båda avgörande för ikonknappar utan synlig text, och ofta
 stabilare än genererade CSS-klasser som t.ex. Material-UI kan hasha
 om mellan driftsättningar), unik text, unik klass+text, och till sist
