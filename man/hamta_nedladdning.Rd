@@ -39,13 +39,17 @@ Sökvägen till den nedladdade filen.
 \description{
 Motsvarigheten till Playwrights \code{expect_download()}. Ställer in en
 nedladdningsmapp, kör den kod som triggar nedladdningen (t.ex. ett klick
-på en exportknapp), och pollar sedan mappen tills en ny fil dyker upp och
-slutar växa i storlek (dvs. Chrome/Edge är klar med att skriva den).
+på en exportknapp), och pollar sedan mappen tills en fil dyker upp eller
+uppdateras och slutar växa i storlek (dvs. Chrome/Edge är klar med att
+skriva den).
 }
 \details{
 Chrome/Edge sparar ofdärdiga nedladdningar med ändelsen \code{.crdownload}
 (eller \code{.tmp}) tills de är klara — dessa ignoreras vid sökningen efter
-den färdiga filen.
+den färdiga filen. En redan existerande fil som skrivs över (vanligt om
+sidan alltid exporterar till samma filnamn, t.ex. mot en delad eller
+återanvänd nedladdningsmapp) räknas också som en ny nedladdning - det är
+filens ändringstidpunkt, inte bara dess namn, som avgör.
 }
 \examples{
 \dontrun{

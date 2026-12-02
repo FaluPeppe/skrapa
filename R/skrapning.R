@@ -1980,12 +1980,16 @@ stall_in_nedladdningsmapp <- function(skrap, mapp) {
 #'
 #' Motsvarigheten till Playwrights `expect_download()`. Ställer in en
 #' nedladdningsmapp, kör den kod som triggar nedladdningen (t.ex. ett klick
-#' på en exportknapp), och pollar sedan mappen tills en ny fil dyker upp och
-#' slutar växa i storlek (dvs. Chrome/Edge är klar med att skriva den).
+#' på en exportknapp), och pollar sedan mappen tills en fil dyker upp eller
+#' uppdateras och slutar växa i storlek (dvs. Chrome/Edge är klar med att
+#' skriva den).
 #'
 #' Chrome/Edge sparar ofdärdiga nedladdningar med ändelsen `.crdownload`
 #' (eller `.tmp`) tills de är klara — dessa ignoreras vid sökningen efter
-#' den färdiga filen.
+#' den färdiga filen. En redan existerande fil som skrivs över (vanligt om
+#' sidan alltid exporterar till samma filnamn, t.ex. mot en delad eller
+#' återanvänd nedladdningsmapp) räknas också som en ny nedladdning - det
+#' är filens ändringstidpunkt, inte bara dess namn, som avgör.
 #'
 #' @param skrap Ett objekt skapat av starta_skrapsession().
 #' @param trigger En funktion utan argument som utför klicket/handlingen som
@@ -2038,15 +2042,24 @@ hamta_nedladdning <- function(skrap,
   }
   
   stall_in_nedladdningsmapp(skrap, nedladdningsmapp)
-  
+
+  # Mtime (inte bara filnamn) for varje fil som redan fanns i mappen innan
+  # klicket - en sida som ateranvander samma filnamn for varje export
+  # (vanligt t.ex. mot en delad/aterbesokt nedladdningsmapp) SKRIVER OVER
+  # den befintliga filen istallet for att skapa en ny. Ett rent filnamns-
+  # diff (setdiff) skulle da aldrig se nagon "ny" fil, trots att
+  # nedladdningen faktiskt lyckades - funktionen skulle da vanta hela
+  # timeout och kasta ett fel om en fullt fungerande nedladdning.
   filer_innan <- list.files(nedladdningsmapp, full.names = TRUE)
-  
+  info_innan <- suppressWarnings(file.info(filer_innan))
+  mtid_innan <- stats::setNames(as.numeric(info_innan$mtime), filer_innan)
+
   trigger()
-  
+
   start <- Sys.time()
   senast_storlek <- -1
   stabil_sedan <- NULL
-  
+
   repeat {
     if (as.numeric(difftime(Sys.time(), start, units = "secs")) > timeout) {
       stop(
@@ -2054,12 +2067,20 @@ hamta_nedladdning <- function(skrap,
         " sekunder i mappen: ", nedladdningsmapp
       )
     }
-    
+
     alla_filer <- list.files(nedladdningsmapp, full.names = TRUE)
     if (!is.null(monster)) {
       alla_filer <- alla_filer[grepl(monster, alla_filer)]
     }
-    nya_filer <- setdiff(alla_filer, filer_innan)
+    # En fil raknas som en kandidat om den antingen inte fanns alls innan
+    # (helt ny), eller fanns men har en NYARE mtime nu (skriven over).
+    info_nu <- suppressWarnings(file.info(alla_filer))
+    mtid_nu <- stats::setNames(as.numeric(info_nu$mtime), alla_filer)
+    nya_filer <- Filter(function(f) {
+      if (!(f %in% names(mtid_innan))) return(TRUE)
+      gammal <- mtid_innan[[f]]
+      is.na(gammal) || is.na(mtid_nu[[f]]) || mtid_nu[[f]] > gammal
+    }, alla_filer)
     # Ignorera Edges/Chromes ofardiga nedladdningsfiler
     kandidater <- nya_filer[!grepl("\\.crdownload$|\\.tmp$", nya_filer)]
     
