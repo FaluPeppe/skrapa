@@ -511,6 +511,20 @@ vanta_kor_js <- function(skrap, js, timeout = 10, intervall = 0.2) {
 
 # --- 3. Generera R-kod från inspelade händelser -----------------------------
 
+# Den fasta kommentarraden som läggs in för en kryssrutas/radioknapps
+# change-händelse (se generera_rad() nedan) - en konstant, egen funktion
+# istället för en bokstavlig sträng på bada stallena, sa
+# grupp_upprepade_klick() kan kanna igen den EXAKT (for att kunna hoppa
+# over den mellan annars konsekutiva klicka_via_id()-rader utan att de
+# tva stallena kan rakna isar.
+kryssruta_kommentar <- function() {
+  paste(
+    "# (kryssruta/radioknapp-ändring - täcks redan av klicket på",
+    "etiketten/kontrollen ovan och kräver ingen egen kod. Verifiera att",
+    "kryssrutan faktiskt är (av)markerad som väntat efter klicket.)"
+  )
+}
+
 #' Bygg ett R-uttryck (som text) för en enskild inspelad händelse
 #'
 #' För klick: samlar ALLA identifierare som faktiskt bekräftades vara
@@ -722,11 +736,7 @@ generera_rad <- function(rad) {
   # ikryssningsbar kontroll) och racker for att vaxla tillstandet, sa
   # ingen egen kod behovs har - bara en kommentar som en pavisning.
   if (rad$hantelse == "change" && !is.na(rad$typ) && rad$typ %in% c("checkbox", "radio")) {
-    return(paste(
-      "# (kryssruta/radioknapp-ändring - täcks redan av klicket på",
-      "etiketten/kontrollen ovan och kräver ingen egen kod. Verifiera att",
-      "kryssrutan faktiskt är (av)markerad som väntat efter klicket.)"
-    ))
+    return(kryssruta_kommentar())
   }
 
   if (rad$hantelse == "change") {
@@ -797,6 +807,24 @@ gemensam_suffix <- function(x, max_langd) {
 #' värden, byta ut mot kommunnamn du själv tar fram, etc.) istället för
 #' lika många nästan identiska rader.
 #'
+#' Varje klick på en kryssruta/radioknapp följs i praktiken alltid av en
+#' egen `kryssruta_kommentar()`-rad (den fristående change-händelsen för
+#' samma kontroll) - utan särskild hantering skulle den ensam bryta kedjan
+#' av annars identiska klick efter bara ETT klick, vilket gjorde att just
+#' detta (det vanligaste) fallet aldrig slogs ihop. En sådan kommentarrad
+#' hoppas därför tyst över när kedjan letas fram, men lämnas OBERÖRD (den
+#' konsumeras bara om den följs av ännu ett matchande klick) - en sista
+#' kommentar efter den sammanslagna loopens sista klick hamnar alltså
+#' kvar som den redan gjorde för enskilda rader.
+#'
+#' Som ett extra skydd mot att slå ihop rader som bara råkar DELA samma
+#' "svans" (t.ex. flera olika kryssrutegrupper på samma sida ger alla
+#' samma "tag=label"-kommentar) men annars är helt olika kontroller krävs
+#' även att hela CSS-selektorn är exakt lika LÅNG för varje rad i kedjan -
+#' en äkta upprepning (samma DOM-struktur, bara en siffra/kod som byts ut)
+#' har i praktiken alltid samma totala längd, medan en selektor från en
+#' annan, orelaterad kontrollgrupp nästan alltid har en annan längd.
+#'
 #' Rör inte klicka_robust()-rader, select/input-rader eller rader som
 #' redan har # OBS:-kommentarer av annat slag (t.ex. nedladdningsrelaterade)
 #' - bara det enklaste, vanligaste fallet hanteras, så risken att slå
@@ -824,14 +852,23 @@ grupp_upprepade_klick <- function(rader) {
 
     # Hitta hur langt koren av rader med EXAKT samma "svans" (allt efter
     # CSS-selektorns avslutande citattecken - ev. iframe-argument och/eller
-    # kommentar) stracker sig, med start i rad i.
+    # kommentar) OCH samma totala selektorlangd stracker sig, med start i
+    # rad i. En ensam kryssruta_kommentar()-rad mellan tva matchande klick
+    # hoppas over utan att konsumeras - den ligger kvar OROD om kedjan tar
+    # slut direkt efter.
     svans <- m[3]
     j <- i
     css_varden <- m[2]
+    langd <- nchar(m[2])
     while (j < n) {
-      m2 <- delar[[j + 1]]
-      if (length(m2) == 0 || !identical(m2[3], svans)) break
-      j <- j + 1
+      kandidat_idx <- j + 1
+      if (kandidat_idx <= n && identical(rader[kandidat_idx], kryssruta_kommentar())) {
+        kandidat_idx <- kandidat_idx + 1
+      }
+      if (kandidat_idx > n) break
+      m2 <- delar[[kandidat_idx]]
+      if (length(m2) == 0 || !identical(m2[3], svans) || nchar(m2[2]) != langd) break
+      j <- kandidat_idx
       css_varden <- c(css_varden, m2[2])
     }
 
