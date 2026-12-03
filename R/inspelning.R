@@ -1117,6 +1117,11 @@ generera_skript <- function(handelser, url = NULL,
 #' hanns spelas in skrivs ut/kopieras), istället för att fastna i en
 #' oändlig loop av "Session and underlying target have been closed"-fel.
 #'
+#' Knappen **"Scrolla ner i inspelningen"** scrollar fram innehåll som
+#' annars inte går att nå med mushjulet - vanligt på ensidesappar (SPA:er)
+#' där \verb{<html>}/\verb{<body>} har en fast höjd och en inre \verb{<div>} är den
+#' som faktiskt scrollar, se `scrolla()`.
+#'
 #' @param url Valfri adress att öppna direkt vid start.
 #' @param nedladdningsmapp Läggs in i det genererade skriptets huvud som
 #'   `nedladdningsmapp <- ...`, om minst en nedladdning spelas in.
@@ -1141,6 +1146,7 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = "C:/temp/ned
         "Logg", icon = shiny::icon("list"),
         miniUI::miniContentPanel(
           shiny::actionButton("stoppa_inspelning", "Pausa/återuppta inspelning"),
+          shiny::actionButton("scrolla_knapp", "Scrolla ner i inspelningen"),
           shiny::textOutput("status_rad"),
           shiny::uiOutput("logg_tabell")
         )
@@ -1220,6 +1226,23 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = "C:/temp/ned
     
     shiny::observeEvent(input$stoppa_inspelning, {
       pausad(!pausad())
+    })
+
+    # Hjalp mot sidor dar <html>/<body> har en fast hojd och en INRE div ar
+    # den som faktiskt scrollar (se scrolla()) - da hjalper varken mushjulet
+    # i det synliga fonstret eller nagon hojd/bredd-installning, eftersom
+    # <html> aldrig var elementet som skulle scrolla. Knappen later
+    # anvandaren scrolla fram sadant innehall utan att behova lamna
+    # gadgeten/ga via R-konsolen (som anda ar blockerad sa lange gadgeten
+    # kors).
+    shiny::observeEvent(input$scrolla_knapp, {
+      tryCatch(
+        scrolla(skrap, steg = 800),
+        error = function(e) {
+          senaste_fel(paste("scrolla:", conditionMessage(e)))
+          message("[inspelning] scrolla fel: ", conditionMessage(e))
+        }
+      )
     })
     
     timer <- shiny::reactiveTimer(500)
