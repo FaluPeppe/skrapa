@@ -1228,13 +1228,16 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = "C:/temp/ned
       pausad(!pausad())
     })
 
-    # Hjalp mot sidor dar <html>/<body> har en fast hojd och en INRE div ar
-    # den som faktiskt scrollar (se scrolla()) - da hjalper varken mushjulet
-    # i det synliga fonstret eller nagon hojd/bredd-installning, eftersom
-    # <html> aldrig var elementet som skulle scrolla. Knappen later
-    # anvandaren scrolla fram sadant innehall utan att behova lamna
-    # gadgeten/ga via R-konsolen (som anda ar blockerad sa lange gadgeten
-    # kors).
+    # Hjalp mot den OVANLIGA sidtypen dar <html>/<body> har en fast hojd
+    # och en INRE div ar den som faktiskt scrollar (se scrolla()) - da
+    # hjalper inte mushjulet i det synliga fonstret, eftersom <html> aldrig
+    # var elementet som skulle scrolla. (Den VANLIGARE orsaken till att
+    # innehall inte gar att na - en felaktig fast virtuell viewport-storlek
+    # - hanteras numera av starta_skrapsession() sjalv: synligt fonster utan
+    # explicit bredd/hojd foljer bara det riktiga fonstrets storlek.)
+    # Knappen later anvandaren scrolla fram sadant innehall utan att behova
+    # lamna gadgeten/ga via R-konsolen (som anda ar blockerad sa lange
+    # gadgeten kors).
     shiny::observeEvent(input$scrolla_knapp, {
       tryCatch(
         scrolla(skrap, steg = 800),
