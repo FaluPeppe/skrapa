@@ -881,19 +881,21 @@ grupp_upprepade_klick <- function(rader) {
       # rakar likna varandra, och radernas ordning/identitet kan sakna
       # betydelse for att dedras ur en ihopslagen loop pa ett sakert satt.
       if (all(nzchar(varden)) && !anyDuplicated(varden)) {
-        # prefix/suffix/varden ar utklippta ur en strang som redan var
-        # escapad for ETT enkelt citattecken runt om (aria_stad() i
-        # generera_rad()) - ett candidat av typen aria-label/title bygger
-        # dock sin css som '[aria-label="VARDE"]' med AVSIKTLIGT literala,
-        # oescapade dubbla citattecken runt sjalva attributvardet (CSS-
-        # syntax, inte R-strangescaping). Infogas de har bitarna direkt i
-        # nya dubbelciterade strangar (se nedan) maste just de dubbla
-        # citattecknen escapas pa nytt, annars avslutas den nya R-strangen
-        # i fortid och den genererade loopen blir trasig R-kod.
-        dstad <- function(x) gsub('"', '\\\\"', gsub("\\\\", "\\\\\\\\", x))
-        prefix_d <- dstad(prefix)
-        suffix_d <- dstad(suffix)
-        varden_d <- dstad(varden)
+        # prefix/suffix/varden ar utklippta ur en strang som redan gatt
+        # genom aria_stad() (i generera_rad()) - DEN escapar redan bade
+        # bakstreck (fordubblade) OCH BADA citattecken (aven ett candidat
+        # av typen aria-label/title som bygger sin css som
+        # '[aria-label="VARDE"]' far sina literala dubbla citattecken
+        # escapade till \" av aria_stad(), eftersom den kors pa HELA
+        # css-strangen i kandidat_till_enkel_kod()/kandidat_till_listrad(),
+        # inte bara pa det inre VARDE-et). Resultatet ar darfor redan
+        # sakert att klistra in oförändrat i EN NY strang oavsett om den
+        # omges av enkla eller dubbla citattecken - bakstreck-escaperingen
+        # ar identisk for bada citattecken-stilarna i R, och citattecknen
+        # sjalva ar redan escapade pa bada hall. Ytterligare en omgang
+        # escapering (som tidigare gjordes har) skulle istallet FELAKTIGT
+        # fordubbla redan fordubblade bakstreck och ge trasiga CSS-escapes
+        # (t.ex. "\\32" bli "\\\\32" i stallet for att forbli "\\32").
         loop_raknare <- loop_raknare + 1
         loop_namn <- paste0("klickvarden_", loop_raknare)
         kommentar <- regmatches(svans, regexpr("  # OBS:.*$", svans))
@@ -919,12 +921,12 @@ grupp_upprepade_klick <- function(rader) {
           },
           paste0(
             loop_namn, " <- c(",
-            paste0('"', varden_d, '"', collapse = ", "),
+            paste0('"', varden, '"', collapse = ", "),
             ")"
           ),
           paste0("purrr::walk(", loop_namn, ", function(varde) {"),
           paste0(
-            "  klicka_via_id(skrap, paste0(\"", prefix_d, "\", varde, \"", suffix_d, "\")", kod_svans
+            "  klicka_via_id(skrap, paste0(\"", prefix, "\", varde, \"", suffix, "\")", kod_svans
           ),
           "})"
         )
