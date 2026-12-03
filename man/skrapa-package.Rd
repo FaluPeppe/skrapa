@@ -14,7 +14,7 @@ fångar klick och select/input-ändringar, sparat i sessionStorage.
 \item generera_skript() översätter de inspelade händelserna till anrop
 mot klicka_via_id() / klicka_via_klass_och_text() / klicka_via_text()
 / selenider::elem_select() / kor_js()-fallback.
-\item kor_inspelningsgadget() är ett litet Shiny-gadget (miniUI) som körs
+\item inspelningsgadget_starta() är ett litet Shiny-gadget (miniUI) som körs
 LOKALT (inte deployat) och visar en enkel kontrollpanel bredvid det
 synliga Edge-fönstret: Starta, Stoppa, Visa/kopiera genererad kod.
 }

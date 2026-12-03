@@ -39,7 +39,7 @@ webbläsaren, och låta paketet skriva R-koden åt dig:
 
 ```r
 library(skrapa)
-kor_inspelningsgadget(url = "https://exempel.se/statistik")
+inspelningsgadget_starta(url = "https://exempel.se/statistik")
 ```
 
 Detta öppnar ett synligt webbläsarfönster tillsammans med en liten
@@ -218,7 +218,7 @@ klicka_via_id(skrap, "#knapp", timeout_finns = 20)
 ```
 
 **Går inte att scrolla ner till botten av sidan i ett synligt fönster**
-(vanligt under `kor_inspelningsgadget()` eller `headless = FALSE`). chromote
+(vanligt under `inspelningsgadget_starta()` eller `headless = FALSE`). chromote
 tvingar fram en fast virtuell skärmstorlek (`bredd`/`hojd`) via Chrome
 DevTools-protokollet - helt oberoende av hur stort det riktiga
 webbläsarfönstret är på din skärm. Är skärmen större än den virtuella
@@ -232,7 +232,7 @@ Chrome-version där avläsningen misslyckas) kan du ange `hojd`/`bredd`
 manuellt för att override:a auto-matchningen:
 
 ```r
-kor_inspelningsgadget(url = "...", hojd = 1800, bredd = 2200)
+inspelningsgadget_starta(url = "...", hojd = 1800, bredd = 2200)
 # eller, om du skriver skriptet för hand:
 skrap <- starta_skrapsession(headless = FALSE, hojd = 1800, bredd = 2200)
 ```
@@ -254,7 +254,7 @@ och starta om R innan du kör `library(skrapa)` igen - ett redan inläst
 paket uppdateras inte av en ominstallation i samma R-session.
 
 **`hamta_nedladdning()` ger "Ingen nedladdning blev klar..." trots att
-filen faktiskt laddades ner** (eller: `kor_inspelningsgadget()` bekräftar
+filen faktiskt laddades ner** (eller: `inspelningsgadget_starta()` bekräftar
 aldrig en nedladdning som "TROLIG", trots att du väntat in den innan du
 tryckte Done) - kontrollera var filen FAKTISKT hamnade (högerklicka på
 nedladdningen i webbläsarens nedladdningsfält och välj "Visa i mapp").
@@ -280,7 +280,7 @@ vad du (eller din IT-avdelning) behöver göra åt det.
 
 **Jag vet inte vilket id/vilken text jag ska använda**
 Kör `visa_kontroller(skrap)` på sidan du vill skrapa (se ovan), eller
-spela in ditt agerande med `kor_inspelningsgadget()` istället för att
+spela in ditt agerande med `inspelningsgadget_starta()` istället för att
 leta upp selektorer för hand.
 
 **Tidigare val/filter sitter kvar när jag testar om ett skript**
@@ -306,7 +306,7 @@ att växla tillståndet vid uppspelning - kontrollera bara att det stämmer.
 
 - `R/skrapning.R` - kärnfunktionerna: starta/stäng session, klicka, fylla
   i formulär, vänta in sidladdningar, ladda ner filer.
-- `R/inspelning.R` - `kor_inspelningsgadget()` och stödfunktioner för att
+- `R/inspelning.R` - `inspelningsgadget_starta()` och stödfunktioner för att
   spela in och generera R-kod, se ovan.
 
 Kör `help(package = "skrapa")` för en fullständig lista över alla
