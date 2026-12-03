@@ -7,7 +7,7 @@
 #'   3. generera_skript() översätter de inspelade händelserna till anrop
 #'      mot klicka_via_id() / klicka_via_klass_och_text() / klicka_via_text()
 #'      / selenider::elem_select() / kor_js()-fallback.
-#'   4. kor_inspelningsgadget() är ett litet Shiny-gadget (miniUI) som körs
+#'   4. inspelningsgadget_starta() är ett litet Shiny-gadget (miniUI) som körs
 #'      LOKALT (inte deployat) och visar en enkel kontrollpanel bredvid det
 #'      synliga Edge-fönstret: Starta, Stoppa, Visa/kopiera genererad kod.
 #'
@@ -17,7 +17,7 @@
 #' @keywords internal
 "_PACKAGE"
 
-# dplyr::select() i kor_inspelningsgadget()s renderTable() refererar till
+# dplyr::select() i inspelningsgadget_starta()s renderTable() refererar till
 # kolumnnamn (hantelse, tag, id, ...) som bara finns i data-argumentet vid
 # körning, inte i paketets namnrymd - utan den här skulle R CMD check tro
 # att det är odefinierade globala variabler.
@@ -906,8 +906,8 @@ grupp_upprepade_klick <- function(rader) {
 #' Generera ett komplett R-skript från en logg av inspelade händelser
 #'
 #' Klick som faktiskt bekräftades ge en nedladdning under inspelningen
-#' (kör via `kor_inspelningsgadget()`: en ny fil sågs dyka upp i
-#' nedladdningsmappen - se observe-blocket i `kor_inspelningsgadget()`,
+#' (kör via `inspelningsgadget_starta()`: en ny fil sågs dyka upp i
+#' nedladdningsmappen - se observe-blocket i `inspelningsgadget_starta()`,
 #' kolumnen `nedladdning_bekraftad`) wrappas automatiskt i
 #' `hamta_nedladdning()` (i sin tur wrappad i `tryCatch()`) istället för
 #' ett bart klick, och numreras (`fil_1`, `fil_2`, ...) om flera
@@ -952,10 +952,10 @@ generera_skript <- function(handelser, url = NULL,
   rlang::check_installed("purrr", reason = "for att generera skriptet")
 
   # Avgor VILKA klick som ska wrappas i hamta_nedladdning(). Kommer
-  # handelser fran kor_inspelningsgadget() finns kolumnen
+  # handelser fran inspelningsgadget_starta() finns kolumnen
   # nedladdning_bekraftad - satt TRUE bara om en fil faktiskt sags dyka upp
   # i nedladdningsmappen under inspelningen (se observe-blocket i
-  # kor_inspelningsgadget()). Den är ett mycket starkare facit än
+  # inspelningsgadget_starta()). Den är ett mycket starkare facit än
   # troligNedladdning()s textgissning (kolumnen nedladdning) och används då
   # istället, så t.ex. en meny-öppnande knapp som råkar ha ordet "download"
   # i sin aria-label men aldrig själv ger en fil slipper wrappas i onödan.
@@ -1031,7 +1031,7 @@ generera_skript <- function(handelser, url = NULL,
     "#",
     "# fil_N <- tryCatch(hamta_nedladdning(...), error = ...) läggs bara in",
     "# runt klick där en fil faktiskt sågs dyka upp i nedladdningsmappen",
-    "# under inspelningen (spelades den in via kor_inspelningsgadget()) -",
+    "# under inspelningen (spelades den in via inspelningsgadget_starta()) -",
     "# ett rent menyöppnande klick som råkar ha ett nedladdningsrelaterat",
     "# ord i sin text/aria-label wrappas numera INTE i onödan. tryCatch()",
     "# gör ändå att skriptet fortsätter (med ett tydligt meddelande) om",
@@ -1085,14 +1085,14 @@ generera_skript <- function(handelser, url = NULL,
 #'
 #' @examples
 #' \dontrun{
-#' skript <- kor_inspelningsgadget(url = "https://exempel.se/formular")
+#' skript <- inspelningsgadget_starta(url = "https://exempel.se/formular")
 #' cat(skript)
 #' }
 #' @export
-kor_inspelningsgadget <- function(url = NULL, nedladdningsmapp = "C:/temp/nedladdningar", ...) {
+inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = "C:/temp/nedladdningar", ...) {
   rlang::check_installed(
     c("shiny", "miniUI", "dplyr", "tibble", "purrr"),
-    reason = "for att kora inspelningsgadgeten (kor_inspelningsgadget())"
+    reason = "for att kora inspelningsgadgeten (inspelningsgadget_starta())"
   )
   
   ui <- miniUI::miniPage(

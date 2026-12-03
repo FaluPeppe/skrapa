@@ -25,7 +25,7 @@ En sammanhängande textsträng med R-kod.
 }
 \description{
 Klick som faktiskt bekräftades ge en nedladdning under inspelningen
-(kör via \code{kor_inspelningsgadget()}: en ny fil sågs dyka upp i
+(kör via \code{inspelningsgadget_starta()}: en ny fil sågs dyka upp i
 nedladdningsmappen, kolumnen \code{nedladdning_bekraftad}) wrappas
 automatiskt i \code{hamta_nedladdning()} (i sin tur wrappad i
 \code{tryCatch()}) istället för ett bart klick, och numreras
