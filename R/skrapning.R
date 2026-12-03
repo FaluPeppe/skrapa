@@ -628,6 +628,99 @@ kor_js <- function(skrap, js) {
   skrap$session$driver$Runtime$evaluate(js)$result$value
 }
 
+#' Scrolla sidan (eller ett visst element) i en skrapsession
+#'
+#' Hjälp mot ensidesappar (SPA:er) där `<html>`/`<body>` har en FAST höjd
+#' (ofta `height: 100vh; overflow: hidden`) och en INRE `<div>` är den som
+#' faktiskt scrollar. Då hjälper varken mushjulet i ett synligt fönster
+#' (`inspelningsgadget_starta()`/`headless = FALSE`) eller att höja `hojd`
+#' i `starta_skrapsession()`, eftersom `<html>` (det `hojd`/auto-matchningen
+#' styr) aldrig var elementet som skulle scrolla i första läget - sidan ser
+#' då ut att "ta slut" trots att det finns mer innehåll längre ner, och
+#' länkar/kontroller du vet finns går varken att se eller klicka på.
+#' Kontrollera gärna `window.innerHeight` mot
+#' `document.documentElement.scrollHeight` i webbläsarens konsol (F12) om
+#' du är osäker - är de exakt lika trots att du vet att sidan har mer
+#' innehåll är det här (nästan alltid) orsaken.
+#'
+#' Auto-upptäcker den verkliga scrollbara behållaren om `element` inte
+#' anges: letar bland ALLA element efter det med störst
+#' `scrollHeight - clientHeight` bland de vars beräknade `overflow-y` är
+#' `auto`/`scroll` - annars `document.scrollingElement` (normalfallet, en
+#' vanlig sida utan den här typen av inre scroll-wrapper).
+#'
+#' @param skrap Ett objekt skapat av starta_skrapsession().
+#' @param steg Antal pixlar att scrolla (positivt nedåt, negativt uppåt).
+#'   Ignoreras om `till_botten = TRUE`. Default 800.
+#' @param element Valfri CSS-selektor till den behållare som ska scrollas,
+#'   om auto-upptäckten väljer fel behållare (ovanligt, men kan hända på
+#'   sidor med flera nästlade scrollbara ytor).
+#' @param till_botten Om TRUE, scrolla hela vägen till botten av den
+#'   (upptäckta eller angivna) behållaren istället för `steg` pixlar.
+#' @param iframe Valfri CSS-selektor (eller vektor för nästlade iframes)
+#'   till en iframe vars INNEHÅLL ska scrollas, om det är där den
+#'   scrollbara ytan ligger.
+#' @return Inget (osynligt TRUE).
+#' @examples
+#' \dontrun{
+#' skrap <- starta_skrapsession(headless = FALSE)
+#' selenider::open_url("https://exempel.se", session = skrap$session)
+#' scrolla(skrap, steg = 800)
+#' scrolla(skrap, till_botten = TRUE)
+#' }
+#' @export
+scrolla <- function(skrap, steg = 800, element = NULL, till_botten = FALSE, iframe = NULL) {
+  if (!inherits(skrap, "skrapsession")) {
+    stop("Objektet ar inte skapat av starta_skrapsession().")
+  }
+  rlang::check_installed("jsonlite")
+
+  hitta_element_js <- if (!is.null(element)) {
+    sprintf("dok.querySelector(%s)", jsonlite::toJSON(element, auto_unbox = TRUE))
+  } else {
+    "(function() {
+       var basta = dok.scrollingElement || dok.documentElement;
+       var bastaDiff = basta.scrollHeight - basta.clientHeight;
+       var alla = dok.querySelectorAll('*');
+       for (var i = 0; i < alla.length; i++) {
+         var e = alla[i];
+         var vy = (e.ownerDocument && e.ownerDocument.defaultView) || window;
+         var stil = vy.getComputedStyle(e);
+         if (!/(auto|scroll)/.test(stil.overflowY)) continue;
+         var diff = e.scrollHeight - e.clientHeight;
+         if (diff > bastaDiff) { bastaDiff = diff; basta = e; }
+       }
+       return basta;
+     })()"
+  }
+
+  js <- sprintf(
+    "(function(){
+       %s
+       var el = %s;
+       if (!el) return 'HITTADE_INGET_ELEMENT';
+       if (%s) { el.scrollTop = el.scrollHeight; }
+       else { el.scrollTop = el.scrollTop + (%s); }
+       return true;
+     })()",
+    bygg_dokument_js(iframe),
+    hitta_element_js,
+    if (isTRUE(till_botten)) "true" else "false",
+    jsonlite::toJSON(steg, auto_unbox = TRUE)
+  )
+
+  resultat <- kor_js(skrap, js)
+  kontrollera_iframe_svar(resultat)
+  if (identical(resultat, "HITTADE_INGET_ELEMENT")) {
+    stop(
+      "Hittade ingen behallare att scrolla",
+      if (!is.null(element)) paste0(" som matchar: ", element) else "",
+      "."
+    )
+  }
+  invisible(TRUE)
+}
+
 #' Kartlägg alla kontroller på den aktuella sidan
 #'
 #' Läser av sidans select-listor (med alla options), klickbara element

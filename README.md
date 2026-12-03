@@ -237,6 +237,28 @@ inspelningsgadget_starta(url = "...", hojd = 1800, bredd = 2200)
 skrap <- starta_skrapsession(headless = FALSE, hojd = 1800, bredd = 2200)
 ```
 
+**Hjälper varken mushjulet eller `hojd`/`bredd` alls** (sidan verkar ta
+slut fast du vet att det finns mer under) - kontrollera i webbläsarens
+konsol (F12) om `window.innerHeight` och
+`document.documentElement.scrollHeight` är exakt lika. Är de det beror
+det INTE på chromotes virtuella skärmstorlek, utan på att sidan är en
+ensidesapp (SPA) där `<html>`/`<body>` har en fast höjd och en INRE
+`<div>` är den som faktiskt scrollar - `hojd`/`bredd` styr ju bara
+`<html>`, som i så fall aldrig var elementet som skulle scrolla.
+
+Använd `scrolla()` istället - den hittar automatiskt den verkliga
+scrollbara behållaren och scrollar den:
+
+```r
+scrolla(skrap, steg = 800)      # scrolla ett steg nedåt
+scrolla(skrap, till_botten = TRUE)  # scrolla hela vägen ner
+```
+
+I `inspelningsgadget_starta()` finns samma sak som en knapp -
+**"Scrolla ner i inspelningen"** - så du kan scrolla fram innehåll utan
+att lämna gadgeten eller gå via R-konsolen (som ändå är blockerad så
+länge gadgeten körs).
+
 **En uppdatering av paketet verkar inte slå igenom** (t.ex. en ny funktion
 ger `could not find function`, eller `exists("klicka_robust")` ger FALSE
 trots att du precis kört `pak::pak("FaluPeppe/skrapa")`). `pak` cachar
