@@ -227,78 +227,6 @@ test_internetanslutning <- function(url = "https://raw.githubusercontent.com", t
   }, error = function(e) FALSE)
 }
 
-#' Läs av det riktiga webbläsarfönstrets storlek, för att matcha viewporten
-#' mot den (intern)
-#'
-#' chromote tvingar annars fram en fast virtuell skärmstorlek via Chrome
-#' DevTools-protokollet, helt oberoende av hur stort det faktiska,
-#' synliga fönstret är - skärmen kan vara mycket större än den virtuella
-#' storleken (t.ex. om standardvärdet bara råkar passa en mindre skärm än
-#' användarens), vilket gör att sidan klipps av i botten/högerkanten: det
-#' innehåll som ligger bortom den virtuella storleken renderas aldrig,
-#' oavsett hur mycket man scrollar - inte bara "osynligt bakom en
-#' scrollbar". Löser det genom att öppna en kort-levad extra CDP-session
-#' mot webbläsarens (redan maximerade) första flik, läsa av dess faktiska
-#' renderbara yta via `Page.getLayoutMetrics()`, och stänga sessionen
-#' igen - utan att röra den session som själva skrapningen sedan använder.
-#'
-#' Att maximera fönstret (`--start-maximized`) är en ASYNKRON OS-operation
-#' - den är inte nödvändigtvis klar i samma ögonblick som CDP-anslutningen
-#' upprättas. En enda mätning direkt vid anslutning riskerar därför att
-#' fånga fönstret mitt i maximeringen och låsa fast viewporten vid en för
-#' liten storlek (exakt samma symptom som utan auto-matchning alls -
-#' innehåll klipps av, t.ex. en dialogruta som inte går att scrolla klart
-#' i). Mäter därför upprepade gånger tills storleken slutar ändras (två
-#' identiska mätningar i rad) innan den används, istället för att lita på
-#' den första avläsningen.
-#'
-#' @param chrom Ett Chromote-objekt (fältet `chrom` i ett skrapsession-
-#'   objekt, eller motsvarande under uppstart).
-#' @param forsok Max antal mätningar innan funktionen ger upp och
-#'   använder den senaste avläsningen, även om den inte hunnit stabiliseras.
-#' @param mellanrum Sekunder mellan varje mätning.
-#' @return En lista med `bredd`/`hojd` i pixlar.
-matcha_viewport_mot_fonster <- function(chrom, forsok = 10, mellanrum = 0.2) {
-  sess_tmp <- chrom$new_session()
-  on.exit(try(sess_tmp$close(), silent = TRUE), add = TRUE)
-
-  try(sess_tmp$Page$enable(), silent = TRUE)
-
-  las_storlek <- function() {
-    metrics <- sess_tmp$Page$getLayoutMetrics()
-
-    # Faltnamnen har skiftat nagot mellan versioner av Chrome DevTools-
-    # protokollet (aldre: visualViewport/layoutViewport, nyare:
-    # cssVisualViewport/cssLayoutViewport) - forsok i tur och ordning.
-    vp <- metrics$cssVisualViewport %||% metrics$visualViewport %||%
-      metrics$cssLayoutViewport %||% metrics$layoutViewport
-
-    list(bredd = vp$clientWidth, hojd = vp$clientHeight)
-  }
-
-  giltig <- function(m) {
-    !is.null(m$bredd) && !is.null(m$hojd) && is.numeric(m$bredd) &&
-      is.numeric(m$hojd) && m$bredd > 0 && m$hojd > 0
-  }
-
-  forra <- NULL
-  for (i in seq_len(forsok)) {
-    nu <- las_storlek()
-    if (!giltig(nu)) {
-      stop("Kunde inte lasa av webblasarfonstrets storlek via CDP.")
-    }
-    if (!is.null(forra) && identical(forra, nu)) {
-      return(list(bredd = round(nu$bredd), hojd = round(nu$hojd)))
-    }
-    forra <- nu
-    Sys.sleep(mellanrum)
-  }
-
-  # Stabiliserades aldrig inom forsok-budgeten - anvand sista avlasningen
-  # anda (battre an att krascha, och med stor sannolikhet korrekt redan).
-  list(bredd = round(forra$bredd), hojd = round(forra$hojd))
-}
-
 #' Starta en skrapsession (Edge + chromote + selenider)
 #'
 #' Startar Microsoft Edge headless med en fjärrfelsökningsport, ansluter
@@ -326,19 +254,19 @@ matcha_viewport_mot_fonster <- function(chrom, forsok = 10, mellanrum = 0.2) {
 #' @param timeout Antal sekunder att vänta på att debug-porten svarar.
 #' @param view Om chromote ska visa webbläsarfönstret (kräver headless = FALSE
 #'   för att synas). Default FALSE.
-#' @param bredd Viewportens bredd i pixlar. chromote tvingar fram en fast
-#'   virtuell skärmstorlek via Chrome DevTools-protokollet oberoende av det
+#' @param bredd Viewportens bredd i pixlar. chromote kan tvinga fram en fast
+#'   virtuell skärmstorlek via Chrome DevTools-protokollet, oberoende av det
 #'   faktiska OS-fönstrets storlek. Default NULL: i ett synligt fönster
-#'   (`headless = FALSE`) läses den riktiga fönsterstorleken av automatiskt
-#'   och viewporten matchas mot den - annars (headless) används `1920`.
-#'   Ange ett eget värde för att override:a auto-matchningen.
-#' @param hojd Viewportens höjd i pixlar. Samma automatiska matchning som
-#'   `bredd` (default NULL, `1400` i headless-läge). Gick det tidigare
-#'   INTE att scrolla ner till botten av sidan i en synlig session - sidan
-#'   klipptes helt enkelt av vid en virtuell höjd som var lägre än det
-#'   riktiga fönstret - ska auto-matchningen lösa det problemet av sig
-#'   själv. Ange ett eget värde bara om auto-matchningen av någon
-#'   anledning misslyckas eller ger fel resultat.
+#'   (`headless = FALSE`) stängs emuleringen av helt istället - sidan följer
+#'   då det riktiga fönstrets faktiska storlek (även om du ändrar den under
+#'   sessionens gång), precis som i en vanlig webbläsare. I headless-läge
+#'   (inget riktigt fönster att följa) används istället en fast storlek,
+#'   `1920`. Ange ett eget värde för en fast virtuell storlek även i ett
+#'   synligt fönster - tänk då på att en virtuell storlek som är STÖRRE än
+#'   det riktiga fönstret gör att delar av sidan hamnar utanför det synliga
+#'   området och inte går att nå/scrolla fram.
+#' @param hojd Viewportens höjd i pixlar. Samma resonemang som `bredd`
+#'   (default NULL, `1400` i headless-läge).
 #' @param user_agent Valfri user agent-sträng. I headless-läge innehåller
 #'   standard-UA:n "HeadlessChrome", vilket enkla botskydd känner igen -
 #'   ange en vanlig webbläsar-UA här för att undvika det.
@@ -453,29 +381,37 @@ starta_skrapsession <- function(port = NULL,
   b <- chromote::ChromeRemote$new(host = "127.0.0.1", port = port)
   chrom <- chromote::Chromote$new(browser = b)
 
-  # bredd/hojd = NULL -> matcha viewporten mot det riktiga fonstret om ett
-  # sadant finns (headless = FALSE), annars fall tillbaka pa ett rimligt
-  # fast varde (det finns ju inget riktigt fonster att matcha i headless-
-  # lage). Lyckas auto-matchningen inte av nagon anledning (ovantad
-  # CDP-version, fonstret hann inte renderas klart etc.) faller den tillbaka
-  # pa samma fasta varde - en misslyckad auto-matchning ska aldrig stoppa
-  # hela sessionen fran att starta.
-  if (is.null(bredd) || is.null(hojd)) {
-    auto <- if (!isTRUE(headless)) {
-      tryCatch(matcha_viewport_mot_fonster(chrom), error = function(e) NULL)
-    } else {
-      NULL
-    }
-    if (is.null(bredd)) bredd <- if (!is.null(auto)) auto$bredd else 1920
-    if (is.null(hojd))  hojd  <- if (!is.null(auto)) auto$hojd  else 1400
-  }
+  # bredd/hojd = NULL betyder "inget eget krav" - men chromote_options()
+  # kraver anda nagra siffror att starta med, sa fyller i samma fasta
+  # varden som headless-laget anvander. I ett synligt fonster stangs
+  # emuleringen sedan av helt direkt nedan (se auto_storlek) istallet for
+  # att forsoka GISSA ratt storlek i forvag, vilket tidigare (via den nu
+  # borttagna matcha_viewport_mot_fonster()) alltid raknade fel - den matte
+  # en NY, egen CDP-flik som chromote sjalv redan satt till sin egen
+  # standardstorlek (992x1323), aldrig det riktiga fonstret.
+  auto_storlek <- is.null(bredd) && is.null(hojd)
+  if (is.null(bredd)) bredd <- 1920
+  if (is.null(hojd))  hojd  <- 1400
 
   session <- selenider::selenider_session(
     options = selenider::chromote_options(parent = chrom, width = bredd, height = hojd),
     view = view,
     local = FALSE
   )
-  
+
+  if (auto_storlek && !isTRUE(headless)) {
+    tryCatch(
+      session$driver$Emulation$clearDeviceMetricsOverride(),
+      error = function(e) warning(
+        "Kunde inte stanga av viewport-emuleringen: ", conditionMessage(e),
+        "\nSidan renderas da med en fast virtuell storlek (", bredd, "x",
+        hojd, ") istallet for att folja det riktiga fonstret. Ange ",
+        "bredd/hojd explicit om innehall klipps av.",
+        call. = FALSE
+      )
+    )
+  }
+
   structure(
     list(
       session = session,
@@ -632,16 +568,20 @@ kor_js <- function(skrap, js) {
 #'
 #' Hjälp mot ensidesappar (SPA:er) där `<html>`/`<body>` har en FAST höjd
 #' (ofta `height: 100vh; overflow: hidden`) och en INRE `<div>` är den som
-#' faktiskt scrollar. Då hjälper varken mushjulet i ett synligt fönster
-#' (`inspelningsgadget_starta()`/`headless = FALSE`) eller att höja `hojd`
-#' i `starta_skrapsession()`, eftersom `<html>` (det `hojd`/auto-matchningen
-#' styr) aldrig var elementet som skulle scrolla i första läget - sidan ser
-#' då ut att "ta slut" trots att det finns mer innehåll längre ner, och
+#' faktiskt scrollar. Då hjälper inte mushjulet i ett synligt fönster
+#' (`inspelningsgadget_starta()`/`headless = FALSE`), eftersom `<html>`
+#' aldrig var elementet som skulle scrolla i första läget - sidan ser då ut
+#' att "ta slut" trots att det finns mer innehåll längre ner, och
 #' länkar/kontroller du vet finns går varken att se eller klicka på.
-#' Kontrollera gärna `window.innerHeight` mot
-#' `document.documentElement.scrollHeight` i webbläsarens konsol (F12) om
-#' du är osäker - är de exakt lika trots att du vet att sidan har mer
-#' innehåll är det här (nästan alltid) orsaken.
+#'
+#' OBS: kontrollera FÖRST om `document.documentElement.scrollHeight` och
+#' `window.innerHeight` är exakt lika i webbläsarens konsol (F12) - stämmer
+#' det, prova FÖRST att ange `bredd`/`hojd` i `starta_skrapsession()`
+#' explicit (en för liten/stor fast virtuell viewport-storlek är en
+#' betydligt vanligare orsak till precis det symptomet än en genuin inre
+#' scroll-container). `scrolla()` löser det andra, mer ovanliga fallet: en
+#' sida som verkligen HAR en egen, fristående scrollbar container någon
+#' annanstans i DOM-trädet.
 #'
 #' Auto-upptäcker den verkliga scrollbara behållaren om `element` inte
 #' anges: letar bland ALLA element efter det med störst

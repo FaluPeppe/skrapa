@@ -36,20 +36,20 @@ unik temp-mapp per session (så flera sessioner kan köras parallellt).}
 \item{view}{Om chromote ska visa webbläsarfönstret (kräver headless = FALSE
 för att synas). Default FALSE.}
 
-\item{bredd}{Viewportens bredd i pixlar. chromote tvingar fram en fast
-virtuell skärmstorlek via Chrome DevTools-protokollet oberoende av det
+\item{bredd}{Viewportens bredd i pixlar. chromote kan tvinga fram en fast
+virtuell skärmstorlek via Chrome DevTools-protokollet, oberoende av det
 faktiska OS-fönstrets storlek. Default NULL: i ett synligt fönster
-(\code{headless = FALSE}) läses den riktiga fönsterstorleken av automatiskt
-och viewporten matchas mot den - annars (headless) används \code{1920}.
-Ange ett eget värde för att override:a auto-matchningen.}
+(\code{headless = FALSE}) stängs emuleringen av helt istället - sidan följer
+då det riktiga fönstrets faktiska storlek (även om du ändrar den under
+sessionens gång), precis som i en vanlig webbläsare. I headless-läge
+(inget riktigt fönster att följa) används istället en fast storlek,
+\code{1920}. Ange ett eget värde för en fast virtuell storlek även i ett
+synligt fönster - tänk då på att en virtuell storlek som är STÖRRE än
+det riktiga fönstret gör att delar av sidan hamnar utanför det synliga
+området och inte går att nå/scrolla fram.}
 
-\item{hojd}{Viewportens höjd i pixlar. Samma automatiska matchning som
-\code{bredd} (default NULL, \code{1400} i headless-läge). Gick det tidigare
-INTE att scrolla ner till botten av sidan i en synlig session - sidan
-klipptes helt enkelt av vid en virtuell höjd som var lägre än det
-riktiga fönstret - ska auto-matchningen lösa det problemet av sig
-själv. Ange ett eget värde bara om auto-matchningen av någon
-anledning misslyckas eller ger fel resultat.}
+\item{hojd}{Viewportens höjd i pixlar. Samma resonemang som \code{bredd}
+(default NULL, \code{1400} i headless-läge).}
 
 \item{user_agent}{Valfri user agent-sträng. I headless-läge innehåller
 standard-UA:n "HeadlessChrome", vilket enkla botskydd känner igen -
@@ -75,10 +75,11 @@ AppLocker/gruppolicy på företagsdatorer. supervise = FALSE undviker det
 helt, samtidigt som vi får ett processobjekt med $get_pid()/$kill() att
 städa bort sessionen med senare.
 
-I ett synligt fönster (\code{headless = FALSE}) läses det riktiga fönstrets
-storlek av automatiskt (se \code{matcha_viewport_mot_fonster()}) och viewporten
-matchas mot den, så att sidan inte klipps av i botten/högerkanten om
-skärmen råkar vara större än det som tidigare var ett fast standardvärde.
+I ett synligt fönster (\code{headless = FALSE}), utan att \code{bredd}/\code{hojd}
+anges, stängs chromotes viewport-emulering av helt - sidan renderas då
+med det riktiga fönstrets faktiska, levande storlek istället för en fast
+virtuell sådan, så den inte klipps av oavsett hur stort/litet fönstret är
+eller blir.
 }
 \examples{
 \dontrun{

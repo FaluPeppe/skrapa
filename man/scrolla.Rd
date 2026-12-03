@@ -29,18 +29,22 @@ Inget (osynligt TRUE).
 \description{
 Hjälp mot ensidesappar (SPA:er) där \verb{<html>}/\verb{<body>} har en FAST höjd
 (ofta \verb{height: 100vh; overflow: hidden}) och en INRE \verb{<div>} är den som
-faktiskt scrollar. Då hjälper varken mushjulet i ett synligt fönster
-(\code{inspelningsgadget_starta()}/\code{headless = FALSE}) eller att höja \code{hojd}
-i \code{starta_skrapsession()}, eftersom \verb{<html>} (det \code{hojd}/auto-matchningen
-styr) aldrig var elementet som skulle scrolla i första läget - sidan ser
-då ut att "ta slut" trots att det finns mer innehåll längre ner, och
+faktiskt scrollar. Då hjälper inte mushjulet i ett synligt fönster
+(\code{inspelningsgadget_starta()}/\code{headless = FALSE}), eftersom \verb{<html>}
+aldrig var elementet som skulle scrolla i första läget - sidan ser då ut
+att "ta slut" trots att det finns mer innehåll längre ner, och
 länkar/kontroller du vet finns går varken att se eller klicka på.
-Kontrollera gärna \code{window.innerHeight} mot
-\code{document.documentElement.scrollHeight} i webbläsarens konsol (F12) om
-du är osäker - är de exakt lika trots att du vet att sidan har mer
-innehåll är det här (nästan alltid) orsaken.
 }
 \details{
+OBS: kontrollera FÖRST om \code{document.documentElement.scrollHeight} och
+\code{window.innerHeight} är exakt lika i webbläsarens konsol (F12) - stämmer
+det, prova FÖRST att ange \code{bredd}/\code{hojd} i \code{starta_skrapsession()}
+explicit (en för liten/stor fast virtuell viewport-storlek är en
+betydligt vanligare orsak till precis det symptomet än en genuin inre
+scroll-container). \code{scrolla()} löser det andra, mer ovanliga fallet: en
+sida som verkligen HAR en egen, fristående scrollbar container någon
+annanstans i DOM-trädet.
+
 Auto-upptäcker den verkliga scrollbara behållaren om \code{element} inte
 anges: letar bland ALLA element efter det med störst
 \code{scrollHeight - clientHeight} bland de vars beräknade \code{overflow-y} är

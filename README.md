@@ -219,17 +219,24 @@ klicka_via_id(skrap, "#knapp", timeout_finns = 20)
 
 **Går inte att scrolla ner till botten av sidan i ett synligt fönster**
 (vanligt under `inspelningsgadget_starta()` eller `headless = FALSE`). chromote
-tvingar fram en fast virtuell skärmstorlek (`bredd`/`hojd`) via Chrome
+kan tvinga fram en fast virtuell skärmstorlek (`bredd`/`hojd`) via Chrome
 DevTools-protokollet - helt oberoende av hur stort det riktiga
-webbläsarfönstret är på din skärm. Är skärmen större än den virtuella
-storleken klipps sidan av längst ner/till höger: det innehållet renderas
-aldrig alls, oavsett hur mycket man scrollar.
+webbläsarfönstret är på din skärm. Är den virtuella storleken mindre än
+sidans faktiska innehåll klipps sidan av: det innehållet renderas aldrig
+alls, oavsett hur mycket man scrollar - vanligt symptom: en för SMAL
+virtuell bredd gör att sidan går in i ett "mobilt" utseende (staplade
+element) och blir mycket högre än den annars hade behövt vara.
 
-I ett synligt fönster (`headless = FALSE`) matchas viewporten numera
-**automatiskt** mot det riktiga fönstrets storlek, så det här ska i
-normalfallet inte längre hända. Händer det ändå (t.ex. en ovanlig
-Chrome-version där avläsningen misslyckas) kan du ange `hojd`/`bredd`
-manuellt för att override:a auto-matchningen:
+I ett synligt fönster (`headless = FALSE`), utan att ange `bredd`/`hojd`
+alls, stängs den här emuleringen numera av helt - sidan följer då bara
+det riktiga fönstrets faktiska storlek, precis som i en vanlig
+webbläsare, och det här problemet ska i normalfallet inte uppstå.
+Anger du `bredd`/`hojd` explicit (en egen, fast virtuell storlek) gäller
+fortfarande att en för liten storlek klipper av sidan - kontrollera i
+så fall i webbläsarens konsol (F12) om `window.innerHeight` matchar det
+du angav, och om `document.documentElement.scrollHeight` är större än
+det (då finns det mer sida att visa, men den virtuella storleken är för
+liten för innehållet):
 
 ```r
 inspelningsgadget_starta(url = "...", hojd = 1800, bredd = 2200)
@@ -237,17 +244,14 @@ inspelningsgadget_starta(url = "...", hojd = 1800, bredd = 2200)
 skrap <- starta_skrapsession(headless = FALSE, hojd = 1800, bredd = 2200)
 ```
 
-**Hjälper varken mushjulet eller `hojd`/`bredd` alls** (sidan verkar ta
-slut fast du vet att det finns mer under) - kontrollera i webbläsarens
-konsol (F12) om `window.innerHeight` och
-`document.documentElement.scrollHeight` är exakt lika. Är de det beror
-det INTE på chromotes virtuella skärmstorlek, utan på att sidan är en
-ensidesapp (SPA) där `<html>`/`<body>` har en fast höjd och en INRE
-`<div>` är den som faktiskt scrollar - `hojd`/`bredd` styr ju bara
-`<html>`, som i så fall aldrig var elementet som skulle scrolla.
-
-Använd `scrolla()` istället - den hittar automatiskt den verkliga
-scrollbara behållaren och scrollar den:
+**Hjälper det inte ens att ta bort `bredd`/`hojd` helt** (sidan verkar ta
+slut fast du vet att det finns mer under, och `window.innerHeight` följer
+redan det riktiga fönstret) - då är det troligen inte en
+viewport-storlek det är fel på, utan att sidan är en ensidesapp (SPA) där
+`<html>`/`<body>` har en EGEN fast höjd (oberoende av viewporten) och en
+INRE `<div>` någon helt annanstans i DOM-trädet är den som faktiskt
+scrollar. Använd `scrolla()` då istället - den hittar automatiskt den
+verkliga scrollbara behållaren och scrollar den:
 
 ```r
 scrolla(skrap, steg = 800)      # scrolla ett steg nedåt
