@@ -258,11 +258,6 @@ scrolla(skrap, steg = 800)      # scrolla ett steg nedåt
 scrolla(skrap, till_botten = TRUE)  # scrolla hela vägen ner
 ```
 
-I `inspelningsgadget_starta()` finns samma sak som en knapp -
-**"Scrolla ner i inspelningen"** - så du kan scrolla fram innehåll utan
-att lämna gadgeten eller gå via R-konsolen (som ändå är blockerad så
-länge gadgeten körs).
-
 **En uppdatering av paketet verkar inte slå igenom** (t.ex. en ny funktion
 ger `could not find function`, eller `exists("klicka_robust")` ger FALSE
 trots att du precis kört `pak::pak("FaluPeppe/skrapa")`). `pak` cachar
