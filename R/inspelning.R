@@ -1018,7 +1018,11 @@ grupp_upprepade_klick <- function(rader) {
 #'
 #' @param handelser Tibble från lasa_av_inspelning() (kan vara flera
 #'   sammanslagna omgångar).
-#' @param url Valfri startadress att lägga in en open_url()-rad för.
+#' @param url Valfri startadress att lägga in en open_url()-rad för (följt
+#'   av en `vanta_pa_stabil_dom(skrap, stabil_tid = 1)`-rad, så tunga
+#'   ensidesappar hinner bli JavaScript-klara innan första klicket, även
+#'   när skriptet körs i ett svep utan de pauser en manuell körning
+#'   rad-för-rad annars ger "gratis").
 #' @param nedladdningsmapp Mapp som läggs in som en `nedladdningsmapp <- ...`
 #'   -rad i skriptets huvud, bara om minst en nedladdning spelades in.
 #'   Default NULL: lägger in en `hitta_nedladdningsmapp()`-rad istället för
@@ -1121,11 +1125,22 @@ generera_skript <- function(handelser, url = NULL,
     "# ord i sin text/aria-label wrappas numera INTE i onödan. tryCatch()",
     "# gör ändå att skriptet fortsätter (med ett tydligt meddelande) om",
     "# ett sådant klick oväntat inte ger någon fil vid en senare körning.",
+    "#",
+    "# vanta_pa_stabil_dom() direkt efter open_url() nedan ger tunga",
+    "# SPA:er/Qlik-baserade sidor tid att initiera KLART (inte bara ladda",
+    "# in HTML/JS) innan första klicket - körs skriptet manuellt rad för",
+    "# rad hinner sidan ofta bli klar \"gratis\" (tiden det tar att läsa och",
+    "# köra nästa rad), men körs hela skriptet i ett svep kan annars det",
+    "# FÖRSTA klicket (särskilt ett som inte är wrappat i",
+    "# hamta_nedladdning() och därför saknar egen väntan/bekräftelse) ske",
+    "# innan sidans egna klick-hanterare hunnit kopplas in, och resultera",
+    "# i att en nedladdning tyst uteblir trots att klicket \"lyckades\".",
     "",
     "library(skrapa)",
     "",
     "skrap <- starta_skrapsession(headless = FALSE)",
     if (!is.null(url)) sprintf('selenider::open_url("%s", session = skrap$session)', url),
+    if (!is.null(url)) "vanta_pa_stabil_dom(skrap, stabil_tid = 1)",
     if (har_nedladdningar) {
       if (is.null(nedladdningsmapp)) {
         # En LIVE-anropad rad istallet for en bokstavlig sokvag - skriptet

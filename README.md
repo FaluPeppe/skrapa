@@ -224,6 +224,28 @@ höj det med `timeout_finns`:
 klicka_via_id(skrap, "#knapp", timeout_finns = 20)
 ```
 
+**Ett genererat skript funkar perfekt när du kör det rad för rad, men
+missar en nedladdning när du kör HELA skriptet i ett svep** - särskilt
+det ALLRA FÖRSTA klicket efter `open_url()`. Tunga ensidesappar (Qlik,
+React, m.fl.) kan ha hunnit rendera klart visuellt (elementet du klickar
+på finns redan i DOM:en och ser klickbart ut) INNAN sidans egna
+JavaScript-baserade klick-hanterare är färdiga att kopplas in. Körs
+skriptet rad för rad hinner sidan ofta bli klar "gratis" (tiden det tar
+att läsa och köra nästa rad) - körs hela skriptet i ett svep kan det
+första klicket då ske för tidigt, och en nedladdning uteblir TYST (inget
+R-fel, särskilt om just det klicket inte är wrappat i
+`hamta_nedladdning()` och därför saknar egen väntan/bekräftelse).
+Generererade skript lägger numera in `vanta_pa_stabil_dom(skrap, stabil_tid
+= 1)` direkt efter `open_url()` för att ge sidan en chans att bli
+JavaScript-klar - skriver du ett skript för hand, lägg in samma rad
+själv direkt efter din egen `open_url()`-rad. Händer det ändå, höj
+`stabil_tid`:
+
+```r
+selenider::open_url(skrap$session, "https://exempel.se/statistik")
+vanta_pa_stabil_dom(skrap, stabil_tid = 2)
+```
+
 **Klicket hittar elementet och "lyckas", men ingenting händer synligt**
 (vanligt på anpassade dropdown-/combobox-widgets, t.ex. Qlik Sense:s
 "quickview"-kontroller) - klick-funktionerna simulerar sedan version
