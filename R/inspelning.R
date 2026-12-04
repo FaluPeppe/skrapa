@@ -262,8 +262,8 @@ injicera_inspelning <- function(skrap) {
         }
         // Bara KORT text raknas - en stor behallare (t.ex. en hel
         // Qlik-panel som ar den enda identifierbara forfadern ett klick
-        // hamnar pa, se brukbartNedtryckt ovan) kan ha "Ladda ner"/
-        // "Export" nagonstans langt ner i sin sammanlagda textContent utan
+        // hamnar pa, se brukbartNedtryckt ovan) kan ha 'Ladda ner'/
+        // 'Export' nagonstans langt ner i sin sammanlagda textContent utan
         // att SJALV vara en nedladdningsknapp - en riktig
         // nedladdningsknapps EGEN text ar i praktiken alltid kort.
         var kortText = (text || '').replace(/\\s+/g, ' ').trim();
@@ -376,11 +376,11 @@ injicera_inspelning <- function(skrap) {
         // textContent) och tappar den enda pålitliga identifieraren
         // knappen faktiskt hade.
         // Vid en widget som öppnar en egen panel redan på mousedown (t.ex.
-        // Qlik Sense:s "quickview"-kontroller) hinner panelen öppnas INNAN
+        // Qlik Sense:s 'quickview'-kontroller) hinner panelen öppnas INNAN
         // mouseup/click hinner avfyras - webbläsaren sätter då click-
         // eventets mål till närmaste GEMENSAMMA förfader mellan
         // nedtrycknings- och uppsläppningsmålet (ofta ett generiskt,
-        // oanvändbart överliggande element, t.ex. "#dvp_page"), inte den
+        // oanvändbart överliggande element, t.ex. '#dvp_page'), inte den
         // faktiska kontrollen användaren tryckte ner på. Elementet som
         // faktiskt tog emot pointerdown/mousedown sparas separat (se
         // document.__skrapNedHanterare ovan) - är click-målet en FÖRFADER
