@@ -2428,6 +2428,52 @@ hamta_flera_nedladdningar <- function(skrap,
   resultat
 }
 
+#' Vänta tills inga pågående nedladdningar finns kvar i en mapp
+#'
+#' Pollar en nedladdningsmapp tills den inte längre innehåller några
+#' tillfälliga/ofullständiga nedladdningsfiler (se `ar_tempfil()` - t.ex.
+#' `.crdownload`/`.tmp`), eller tills `timeout` löper ut. Användbar som
+#' ett sista, defensivt steg precis innan `stang_skrapsession()` - stängs
+#' sessionen medan en nedladdning fortfarande pågår avbryts den (filen
+#' blir kvar som en ofullständig `.crdownload`-fil för alltid), vilket
+#' annars lätt händer i slutet av ett skript om det SISTA klicket råkar
+#' trigga en nedladdning utan att vara wrappat i `hamta_nedladdning()`
+#' (t.ex. ett klick som inte bekräftades ge en fil under inspelningen -
+#' se `generera_skript()`).
+#'
+#' @param mapp Nedladdningsmappen att kontrollera.
+#' @param timeout Max antal sekunder att vänta innan funktionen ger upp.
+#'   Default 15.
+#' @param intervall Hur ofta (sekunder) mappen kontrolleras igen. Default
+#'   0.25.
+#' @return Osynligt TRUE om mappen var (eller blev) fri från tillfälliga
+#'   filer, FALSE om `timeout` löpte ut medan tillfälliga filer fortfarande
+#'   fanns kvar.
+#' @examples
+#' \dontrun{
+#' vanta_pa_nedladdningar_klara(nedladdningsmapp)
+#' stang_skrapsession(skrap)
+#' }
+#' @export
+vanta_pa_nedladdningar_klara <- function(mapp, timeout = 15, intervall = 0.25) {
+  if (!dir.exists(mapp)) return(invisible(TRUE))
+
+  start <- Sys.time()
+  meddelat <- FALSE
+  repeat {
+    filer <- tryCatch(list.files(mapp, full.names = TRUE), error = function(e) character(0))
+    if (!any(ar_tempfil(filer))) return(invisible(TRUE))
+
+    forfluten <- as.numeric(difftime(Sys.time(), start, units = "secs"))
+    if (forfluten >= timeout) return(invisible(FALSE))
+    if (!meddelat && forfluten > 1) {
+      message("[skrapa] vantar pa pagaende nedladdning...")
+      meddelat <- TRUE
+    }
+    Sys.sleep(intervall)
+  }
+}
+
 #' Initiera en loggfunktion för webbskrapning
 #'
 #' Skapar och returnerar en loggfunktion som skriver ut meddelanden med

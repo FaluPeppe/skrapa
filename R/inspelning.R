@@ -1006,6 +1006,12 @@ grupp_upprepade_klick <- function(rader) {
 #' handredigerade/ihopklistrade omgångar, inte från gadgeten) faller
 #' funktionen tillbaka på den osäkrare textgissningen rakt av.
 #'
+#' Innehåller skriptet minst en nedladdning läggs en
+#' `vanta_pa_nedladdningar_klara(nedladdningsmapp)`-rad in precis innan
+#' `stang_skrapsession(skrap)` längst ner - annars riskerar en nedladdning
+#' som fortfarande pågår (t.ex. triggad av ett sista, icke-wrappat klick
+#' som ändå råkar ge en fil vid en senare körning) att avbrytas mitt i.
+#'
 #' Minst tre konsekutiva `klicka_via_id()`-rader som bara skiljer sig åt i
 #' en sammanhängande del av CSS-selektorn (vanligt när en lista med
 #' kryssrutor/alternativ spelas in en i taget, t.ex. samtliga kommuner i
@@ -1165,7 +1171,19 @@ generera_skript <- function(handelser, url = NULL,
     ""
   )
   
-  paste(c(huvud, rader, "", "stang_skrapsession(skrap)"), collapse = "\n")
+  avslut <- if (har_nedladdningar) {
+    # Sista sakerhetsnat: stangs sessionen medan en nedladdning fortfarande
+    # pagar avbryts den (filen blir kvar som en ofullstandig
+    # .crdownload-fil for alltid) - kan handa om SISTA klicket i skriptet
+    # inte ar wrappat i hamta_nedladdning() (t.ex. ett klick som inte
+    # bekraftades ge en fil under inspelningen, se OBS-kommentarerna ovan)
+    # och det anda rakar producera en fil anda vid en senare korning.
+    c("vanta_pa_nedladdningar_klara(nedladdningsmapp)", "stang_skrapsession(skrap)")
+  } else {
+    "stang_skrapsession(skrap)"
+  }
+
+  paste(c(huvud, rader, "", avslut), collapse = "\n")
 }
 
 # --- 4. Shiny-gadget (lokal kontrollpanel) ---------------------------------
@@ -1551,22 +1569,7 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
         }
 
         Sys.sleep(0.5)
-        vantat <- 0.5
-        finns_tempfiler <- function() {
-          tryCatch({
-            filer <- list.files(nedladdningsmapp, full.names = TRUE)
-            any(ar_tempfil(filer))
-          }, error = function(e) FALSE)
-        }
-        meddelat <- FALSE
-        while (isTRUE(finns_tempfiler()) && vantat < 15) {
-          if (!meddelat && vantat > 1) {
-            message("[inspelning] vantar pa pagaende nedladdning...")
-            meddelat <- TRUE
-          }
-          Sys.sleep(0.25)
-          vantat <- vantat + 0.25
-        }
+        vanta_pa_nedladdningar_klara(nedladdningsmapp)
       }
 
       kor_nedladdningskontroll()

@@ -49,6 +49,12 @@ Saknas \code{nedladdning_bekraftad}-kolumnen helt (t.ex.
 handredigerade/ihopklistrade omgångar, inte från gadgeten) faller
 funktionen tillbaka på den osäkrare textgissningen rakt av.
 
+Innehåller skriptet minst en nedladdning läggs en
+\code{vanta_pa_nedladdningar_klara(nedladdningsmapp)}-rad in precis innan
+\code{stang_skrapsession(skrap)} längst ner - annars riskerar en nedladdning
+som fortfarande pågår (t.ex. triggad av ett sista, icke-wrappat klick
+som ändå råkar ge en fil vid en senare körning) att avbrytas mitt i.
+
 Minst tre konsekutiva \code{klicka_via_id()}-rader som bara skiljer sig åt
 i en sammanhängande del av CSS-selektorn (vanligt när en lista med
 kryssrutor/alternativ spelas in en i taget, t.ex. samtliga kommuner i ett
