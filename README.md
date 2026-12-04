@@ -162,15 +162,22 @@ vilket värde som hör ihop med vilket alternativ.
 fil <- hamta_nedladdning(
   skrap,
   trigger = function() klicka_via_text(skrap, "Ladda ner Excel"),
-  nedladdningsmapp = "C:/temp/nedladdningar"
+  nedladdningsmapp = hitta_nedladdningsmapp()
 )
-# fil innehåller nu sökvägen till den nedladdade filen
+# fil innehåller nu sökvägen till den nedladdade (ev. omdöpta) filen
 ```
 
-På en IT-styrd jobbdator kan `nedladdningsmapp` behöva peka på din
-**faktiska** nedladdningsmapp istället för en godtycklig sökväg som
-`"C:/temp/nedladdningar"` - se avsnittet om det under "Vanliga problem"
-nedan om filer verkar laddas ner men ändå inte hittas.
+`hitta_nedladdningsmapp()` använder din riktiga Downloads-mapp om den
+finns (annars en temp-mapp) - se avsnittet under "Vanliga problem" nedan
+om filer verkar laddas ner men ändå inte hittas, t.ex. på en IT-styrd
+jobbdator.
+
+Ger sidan samma filnamn vid varje export (vanligt - namnet bestäms av
+sidan, inte av dig) skulle flera nedladdningar i rad annars skriva över
+varandra. `hamta_nedladdning()`/`hamta_flera_nedladdningar()` döper
+därför om filen till ett eget, unikt namn (`_1`, `_2`, ...) som default
+- sätt `unikt_namn = FALSE` om du vill behålla sidans eget filnamn och
+hellre hantera det själv.
 
 ### Flera filer på en gång
 
@@ -287,13 +294,15 @@ aldrig upp där. Lösningen är att alltid peka `nedladdningsmapp` mot den
 mapp nedladdningar faktiskt hamnar i på din dator, t.ex.:
 
 ```r
-nedladdningsmapp <- file.path(Sys.getenv("USERPROFILE"), "Downloads")
+nedladdningsmapp <- hitta_nedladdningsmapp()
 ```
 
-`file.path(Sys.getenv("USERPROFILE"), "Downloads")` är att föredra
-framför att skriva sökvägen för hand (t.ex. `"C:/Users/ditt.namn/Downloads"`)
-- den fungerar på vilken dator/användare som helst, så du slipper
-hårdkoda ditt eget användarnamn i skript du delar med kollegor.
+`hitta_nedladdningsmapp()` är att föredra framför att skriva sökvägen
+för hand (t.ex. `"C:/Users/ditt.namn/Downloads"`) - den fungerar på
+vilken dator/användare som helst (Windows, macOS och Linux), så du
+slipper hårdkoda ditt eget användarnamn i skript du delar med kollegor,
+och den faller tillbaka på en temp-mapp istället för att ge en sökväg
+som inte finns, ifall Downloads-mappen av någon anledning saknas.
 
 **Edge/Chrome startar inte, eller AppLocker/gruppolicy blockerar**
 Kör `testa_skrapmiljo()` - den talar om exakt vilket steg som failar och

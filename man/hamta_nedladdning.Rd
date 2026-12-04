@@ -10,7 +10,8 @@ hamta_nedladdning(
   nedladdningsmapp = tempfile("nedladdning-"),
   monster = NULL,
   timeout = 30,
-  stabil_tid = 1
+  stabil_tid = 1,
+  unikt_namn = TRUE
 )
 }
 \arguments{
@@ -32,9 +33,15 @@ upp och blir klar.}
 
 \item{stabil_tid}{Antal sekunder filstorleken måste vara oförändrad
 innan filen räknas som klar. Höj vid stora filer på långsamma nät.}
+
+\item{unikt_namn}{Om TRUE (default), döp om den nedladdade filen så den
+får ett eget, unikt namn (\code{_1}, \code{_2}, ... före filändelsen) istället
+för att riskera att skrivas över av en senare nedladdning med samma,
+sidgivna filnamn. Sätt till FALSE för att behålla filens namn precis
+som sidan gav den.}
 }
 \value{
-Sökvägen till den nedladdade filen.
+Sökvägen till den nedladdade (ev. omdöpta) filen.
 }
 \description{
 Motsvarigheten till Playwrights \code{expect_download()}. Ställer in en
@@ -50,6 +57,15 @@ den färdiga filen. En redan existerande fil som skrivs över (vanligt om
 sidan alltid exporterar till samma filnamn, t.ex. mot en delad eller
 återanvänd nedladdningsmapp) räknas också som en ny nedladdning - det är
 filens ändringstidpunkt, inte bara dess namn, som avgör.
+
+Sidor som alltid exporterar till samma filnamn (vanligt - namnet
+bestäms oftast av sidan, inte av dig) skulle annars skriva över samma
+fil vid varje anrop, så att bara den SISTA nedladdningen finns kvar när
+skriptet är klart. \code{unikt_namn = TRUE} (default) döper därför om filen
+direkt efter att den bekräftats klar, genom att lägga på \code{_1}, \code{_2}, ...
+före filändelsen - numret väljs genom att faktiskt kolla vilka namn som
+redan finns i mappen (inte en egen räknare), så gamla filer från
+tidigare körningar i samma mapp aldrig skrivs över heller.
 }
 \examples{
 \dontrun{
