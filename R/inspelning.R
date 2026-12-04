@@ -1241,10 +1241,10 @@ generera_skript <- function(handelser, url = NULL,
 #' pågår (t.ex. `namn.xlsx.crdownload` i Chrome/Edge, `.part`/`.tmp` i
 #' andra webbläsare) och döper om den till det riktiga filnamnet först
 #' när den är klar. Räknas en sådan tillfällig fil som en EGEN "ny fil"
-#' i `las_filnamn()`s jämförelse mot förra pollningen, räknas samma
+#' i `las_mtid_karta()`s jämförelse mot förra pollningen, räknas samma
 #' nedladdning dubbelt (en gång när den tillfälliga filen dyker upp, en
 #' gång till när den färdiga döps om) - vilket krediterar FLER klick än
-#' det faktiskt gjordes nedladdningar. Filtreras bort av `las_filnamn()`
+#' det faktiskt gjordes nedladdningar. Filtreras bort av `las_mtid_karta()`
 #' innan jämförelsen, så bara den FÄRDIGA filen räknas.
 #'
 #' @param sokvag En eller flera sökvägar.
@@ -1416,38 +1416,46 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
       message("[inspelning] kunde inte stalla in nedladdningsmapp: ", conditionMessage(e))
     })
 
-    # VILKA fardiga filer (ar_tempfil() filtrerar bort tillfalliga, t.ex.
-    # ".crdownload" medan en nedladdning pagar) som finns i
-    # nedladdningsmappen. En webblasarnedladdning skriver ALDRIG over en
-    # befintlig fil med samma namn - krockar namnet laggs " (1)", " (2)"
-    # osv till automatiskt (bade Edge och Chrome) - en NY nedladdning
-    # betyder darfor alltid ett NYTT filnamn, och ett rent namnjamforelse
-    # (setdiff mot forra pollningens filnamn) racker for att upptacka den,
-    # utan att behova mtime alls. Det ar viktigt: mtime pa en redan FARDIG
-    # fil kan andras i efterhand av processer utanfor var kontroll (t.ex.
-    # sokindexering, molnsynk eller ett antivirusprogram som skannar filen
-    # nagon sekund efter att den skrivits klart - vanligt pa en IT-styrd
-    # jobbdator) - en sadan "touch" skulle da felaktigt rakas som "ANNU en
-    # ny nedladdning" vid nasta pollning, och kreditera fel klick (sett i
-    # praktiken: ett "oppna panelen"-klick fick krediten for en nedladdning
-    # som i verkligheten redan blivit klar och kredit tidigare).
+    # Mtime (inte bara VILKA filnamn som finns) for VARJE fardig (icke-
+    # tillfallig, se ar_tempfil()) fil i nedladdningsmappen. Provade en
+    # ren filnamnsjamforelse (setdiff mot forra pollningens filnamn) i ett
+    # tidigare forsok, i tron att en webblasarnedladdning aldrig skriver
+    # over en befintlig fil - det stammer INTE generellt: bekraftat i
+    # praktiken mot tillvaxtverkets statistikportal att flera av sidans
+    # egna Excel-exporter ANVANDER SAMMA filnamn oavsett vilket urval
+    # (t.ex. geografisk niva) som gjorts, och den nedladdning som styrs
+    # programmatiskt via CDP (Browser.setDownloadBehavior, utan nagon
+    # Spara-dialog) da skriver over den befintliga filen tyst istallet for
+    # att webblasaren sjalv dopar om den (" (1)" osv - det beteendet hor
+    # ihop med Spara-dialogen, som aldrig visas har). En ren
+    # filnamnsjamforelse missade da HELA nedladdningar (samma namn fanns
+    # redan, ingen "ny" fil upptacktes), trots att de faktiskt lyckades -
+    # sett i praktiken som att fyra av sex riktiga filer aldrig blev
+    # krediterade alls. mtime andras alltid vid en skrivning/
+    # overskrivning, sa den fangar aven detta fall - de kandidater som
+    # faktiskt ANVANDER unika filnamn per nedladdning fangas naturligtvis
+    # ocksa, eftersom en helt ny sokvag alltid raknas som "andrad" (den
+    # fanns ju inte i forra kartan alls).
     # Hela kroppen i tryCatch: det här kors vid varje pollning (var 500:e
     # ms), och ett ofangat fel i ett shiny::observe()-block far hela
     # blocket - inklusive injicera_inspelning()/lasa_av_inspelning() ovan
     # - att sluta kora permanent. En mapp pa en natverksenhet (vanligt for
     # nedladdningsmapp pa jobbdatorer) kan tillfalligt bli otillganglig
     # (kort avbrott, latens) utan att det ska fa HELA inspelningen att dö.
-    las_filnamn <- function(mapp) {
+    las_mtid_karta <- function(mapp) {
       tryCatch({
-        if (!dir.exists(mapp)) return(character(0))
+        if (!dir.exists(mapp)) return(stats::setNames(numeric(0), character(0)))
         filer <- list.files(mapp, full.names = TRUE)
-        filer[!ar_tempfil(filer)]
+        filer <- filer[!ar_tempfil(filer)]
+        if (length(filer) == 0) return(stats::setNames(numeric(0), character(0)))
+        info <- suppressWarnings(file.info(filer))
+        stats::setNames(as.numeric(info$mtime), filer)
       }, error = function(e) {
         message("[inspelning] kunde inte lasa nedladdningsmappen: ", conditionMessage(e))
-        character(0)
+        stats::setNames(numeric(0), character(0))
       })
     }
-    forra_filnamn <- shiny::reactiveVal(las_filnamn(nedladdningsmapp))
+    forra_mtid_karta <- shiny::reactiveVal(las_mtid_karta(nedladdningsmapp))
 
     pausad <- shiny::reactiveVal(FALSE)
     senaste_fel <- shiny::reactiveVal(NULL)
@@ -1469,10 +1477,10 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
       pausad(!pausad())
     })
 
-    # Bekraftar faktiska nedladdningar: for VARJE NYTT filnamn (icke-
-    # tillfalligt, se ar_tempfil() i las_filnamn()) sedan forra kollen,
-    # kopplas en fil till det SENASTE obekraftade klicket som hann ske
-    # innan den upptacktes (bekrafta_nedladdningar() -
+    # Bekraftar faktiska nedladdningar: for VARJE fardig (icke-tillfallig,
+    # se ar_tempfil()) fil i nedladdningsmappen vars mtime ar NY eller
+    # HOGRE an vid forra kollen, kopplas en fil till det SENASTE obekraftade
+    # klicket som hann ske innan den upptacktes (bekrafta_nedladdningar() -
     # se dess egen dokumentation for varfor "senaste" och inte "aldsta"
     # klick anvands: ett klick som ALDRIG ger en fil, t.ex. att bara oppna
     # en meny eller valja en rad i en lista, ska inte kunna fastna som
@@ -1493,13 +1501,16 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
     # nedladdningen i inspelningen kunna ga obekraftad om anvandaren trycker
     # Done innan nasta 500ms-tick hinner upptacka den.
     kor_nedladdningskontroll <- function() {
-      nu <- las_filnamn(nedladdningsmapp)
-      forra <- forra_filnamn()
+      nu_karta <- las_mtid_karta(nedladdningsmapp)
+      forra <- forra_mtid_karta()
+      andrade_filer <- Filter(function(f) {
+        !(f %in% names(forra)) || nu_karta[[f]] > forra[[f]]
+      }, names(nu_karta))
       # Uppdateras VARJE gang (inte bara nar nagot faktiskt andrats), sa en
-      # fil som tas bort och sedan laddas ner igen (samma namn) racknas som
-      # ny nasta gang - annars skulle den redan finnas i "forra" for alltid.
-      forra_filnamn(nu)
-      andrade_filer <- setdiff(nu, forra)
+      # fil som tas bort och sedan laddas ner igen racknas mot sitt NYA
+      # mtime nasta gang - annars skulle den gamla mtime:n ligga kvar i
+      # "forra" for alltid.
+      forra_mtid_karta(nu_karta)
       if (length(andrade_filer) > 0) {
         felsok <- isTRUE(getOption("skrapa.debug", FALSE))
         if (felsok) {
