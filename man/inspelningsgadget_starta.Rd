@@ -37,6 +37,11 @@ Done/Cancel i gadgeten) upptäcks det automatiskt inom en halv sekund -
 gadgeten avslutas då på samma sätt som Done (skriptet för det som redan
 hanns spelas in skrivs ut/kopieras), istället för att fastna i en
 oändlig loop av "Session and underlying target have been closed"-fel.
+
+Sätt \code{options(skrapa.debug = TRUE)} innan start för att i R-konsolen
+(via \code{message()}) se exakt vilka filer som upptäcks och vilket klick
+som krediteras för varje - användbart om ett genererat skript wrappar
+fel klick i \code{hamta_nedladdning()} och du vill förstå varför.
 }
 \examples{
 \dontrun{

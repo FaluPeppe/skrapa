@@ -243,21 +243,32 @@ injicera_inspelning <- function(skrap) {
       // Gissar om ett klick sannolikt triggar en nedladdning. Två vägar:
       // 1. Säkrast: en länk med ett uttryckligt download-attribut, eller en
       //    href som pekar på en vanlig filtyp.
-      // 2. Osäkrare men fångar fler fall: den synliga texten eller
-      //    aria-label innehåller ett ord som brukar användas på
+      // 2. Osäkrare men fångar fler fall: den synliga texten (bara om KORT,
+      //    högst 60 tecken - en stor behållare som klicket hamnat på, t.ex.
+      //    en hel panel, kan annars ha ett sånt ord någonstans i sin
+      //    sammanlagda text utan att vara en nedladdningsknapp), aria-label
+      //    eller title innehåller ett ord som brukar användas på
       //    nedladdningsknappar ('Ladda ner', 'Exportera'/'Export',
       //    'Download') - oavsett elementtyp. Fångar t.ex. knappar som
       //    bygger filen med ren JS ('on the fly') utan någon href alls,
       //    men kan ge falska positiver om en knapp råkar ha ett sånt ord
       //    i texten utan att faktiskt ladda ner något - därför markeras
       //    dessa som OSÄKRA i det genererade skriptet (se generera_skript()).
-      function troligNedladdning(el, tag, text, aria) {
+      function troligNedladdning(el, tag, text, aria, title) {
         if (tag === 'a') {
           if (el.hasAttribute('download')) return true;
           var href = el.href || '';
           if (/\\.(xlsx|xls|csv|pdf|zip|docx|pptx|txt|json)(\\?|#|$)/i.test(href)) return true;
         }
-        var etikett = ((text || '') + ' ' + (aria || '')).toLowerCase();
+        // Bara KORT text raknas - en stor behallare (t.ex. en hel
+        // Qlik-panel som ar den enda identifierbara forfadern ett klick
+        // hamnar pa, se brukbartNedtryckt ovan) kan ha "Ladda ner"/
+        // "Export" nagonstans langt ner i sin sammanlagda textContent utan
+        // att SJALV vara en nedladdningsknapp - en riktig
+        // nedladdningsknapps EGEN text ar i praktiken alltid kort.
+        var kortText = (text || '').replace(/\\s+/g, ' ').trim();
+        if (kortText.length > 60) kortText = '';
+        var etikett = (kortText + ' ' + (aria || '') + ' ' + (title || '')).toLowerCase();
         return /ladda ner|export|download/.test(etikett);
       }
 
@@ -288,7 +299,7 @@ injicera_inspelning <- function(skrap) {
           title: title,
           title_antal: titleAntal(title),
           href: (tag === 'a') ? (el.href || null) : null,
-          nedladdning: troligNedladdning(el, tag, text, aria)
+          nedladdning: troligNedladdning(el, tag, text, aria, title)
         };
       }
 
@@ -296,6 +307,21 @@ injicera_inspelning <- function(skrap) {
         document.removeEventListener('click', document.__skrapKlickHanterare, true);
         document.removeEventListener('change', document.__skrapAndringsHanterare, true);
       }
+      if (document.__skrapNedHanterare) {
+        document.removeEventListener('pointerdown', document.__skrapNedHanterare, true);
+        document.removeEventListener('mousedown', document.__skrapNedHanterare, true);
+      }
+
+      // Sparar vilket element som faktiskt tog emot pointerdown/mousedown -
+      // se document.__skrapKlickHanterare nedan for varfor. Bade pointerdown
+      // OCH mousedown lyssnas pa (samma hanterare) - mousedown som reserv for
+      // aldre/udda miljoer utan PointerEvent-stod.
+      document.__skrapNedHanterare = function(e) {
+        if (!e.isTrusted) return;
+        document.__skrapSenasteNed = { el: e.target, tid: Date.now() };
+      };
+      document.addEventListener('pointerdown', document.__skrapNedHanterare, true);
+      document.addEventListener('mousedown', document.__skrapNedHanterare, true);
 
       document.__skrapKlickHanterare = function(e) {
         // Hoppa over klick som sidans EGEN JavaScript utlost programmatiskt
@@ -349,7 +375,28 @@ injicera_inspelning <- function(skrap) {
         // elementet (varken aria-label eller title räknas som
         // textContent) och tappar den enda pålitliga identifieraren
         // knappen faktiskt hade.
-        var el = e.target;
+        // Vid en widget som öppnar en egen panel redan på mousedown (t.ex.
+        // Qlik Sense:s "quickview"-kontroller) hinner panelen öppnas INNAN
+        // mouseup/click hinner avfyras - webbläsaren sätter då click-
+        // eventets mål till närmaste GEMENSAMMA förfader mellan
+        // nedtrycknings- och uppsläppningsmålet (ofta ett generiskt,
+        // oanvändbart överliggande element, t.ex. "#dvp_page"), inte den
+        // faktiska kontrollen användaren tryckte ner på. Elementet som
+        // faktiskt tog emot pointerdown/mousedown sparas separat (se
+        // document.__skrapNedHanterare ovan) - är click-målet en FÖRFADER
+        // till det nedtryckta elementet (e.target.contains(nedtryckt)), och
+        // de inte är samma element, och nedtryckningen hann för max 1500 ms
+        // sedan och elementet fortfarande sitter kvar i DOM:en, används det
+        // nedtryckta elementet istället - annars (den vanliga vägen)
+        // e.target som förut.
+        var nedtryckt = document.__skrapSenasteNed;
+        var brukbartNedtryckt = nedtryckt && nedtryckt.el &&
+          nedtryckt.el !== e.target &&
+          (Date.now() - nedtryckt.tid) <= 1500 &&
+          nedtryckt.el.isConnected &&
+          e.target.contains(nedtryckt.el);
+
+        var el = brukbartNedtryckt ? nedtryckt.el : e.target;
         var niva = 0;
         while (el && el !== document.body &&
                !(el.textContent || '').trim() &&
@@ -1194,12 +1241,11 @@ generera_skript <- function(handelser, url = NULL,
 #' pågår (t.ex. `namn.xlsx.crdownload` i Chrome/Edge, `.part`/`.tmp` i
 #' andra webbläsare) och döper om den till det riktiga filnamnet först
 #' när den är klar. Räknas en sådan tillfällig fil som en EGEN "ny fil"
-#' i `las_mtid_karta()`s jämförelse mot förra pollningen, räknas samma
-#' nedladdning dubbelt (en gång när den tillfälliga filen dyker upp/växer,
-#' en gång till när den färdiga döps om) - vilket krediterar FLER klick
-#' än det faktiskt gjordes nedladdningar. Filtreras bort av
-#' `las_mtid_karta()` innan jämförelsen, så bara den FÄRDIGA filen
-#' räknas.
+#' i `las_filnamn()`s jämförelse mot förra pollningen, räknas samma
+#' nedladdning dubbelt (en gång när den tillfälliga filen dyker upp, en
+#' gång till när den färdiga döps om) - vilket krediterar FLER klick än
+#' det faktiskt gjordes nedladdningar. Filtreras bort av `las_filnamn()`
+#' innan jämförelsen, så bara den FÄRDIGA filen räknas.
 #'
 #' @param sokvag En eller flera sökvägar.
 #' @return En logisk vektor, samma längd som `sokvag`.
@@ -1221,8 +1267,14 @@ ar_tempfil <- function(sokvag) {
 #' varje nyupptäckt fil kopplas till det SENASTE obekräftade klicket som
 #' hann ske innan filen upptäcktes, inom ett tidsfönster (`fonster_sek`) -
 #' och om något av de klicken redan flaggats av `troligNedladdning()` (i
-#' injicera_inspelning()s JS, kolumnen `nedladdning`) föredras det framför
-#' ett oflaggat klick i samma fönster.
+#' injicera_inspelning()s JS, kolumnen `nedladdning`) OCH flaggades för
+#' högst `trolig_fonster_sek` sekunder sedan föredras det framför ett
+#' nyare, oflaggat klick i samma fönster. Den extra tidsgränsen på
+#' flaggan (kortare än `fonster_sek`) hindrar ett GAMMALT felflaggat
+#' klick (t.ex. ett klick vars click-event av misstag landade på en stor
+#' behållare med nedladdningsrelaterad text någonstans i sig, se
+#' `troligNedladdning()`) från att vinna över ett FÄRSKT, oflaggat men
+#' faktiskt korrekt klick.
 #'
 #' @param handelser Tibblen från `inspelningsgadget_starta()`s
 #'   `handelser()` - måste ha kolumnerna `hantelse`, `tid` (ms sedan epoch,
@@ -1234,10 +1286,17 @@ ar_tempfil <- function(sokvag) {
 #' @param fonster_sek Hur långt tillbaka i tiden (sekunder) ett obekräftat
 #'   klick får ligga för att fortfarande vara en kandidat. Default 120 -
 #'   ett klick äldre än det är orimligt långt ifrån att vara orsaken.
+#' @param trolig_fonster_sek Hur långt tillbaka i tiden (sekunder) ett
+#'   `troligNedladdning()`-flaggat klick får ligga för att få förtur
+#'   framför ett nyare, oflaggat klick. Default 15 - betydligt kortare än
+#'   `fonster_sek`, eftersom en flagga bara är en rimlig förtursregel när
+#'   den är färsk; är den gammal är det senaste klicket oavsett flagga en
+#'   säkrare gissning.
 #' @return `handelser`, med `nedladdning_bekraftad` uppdaterad för de klick
 #'   som krediterades.
 #' @keywords internal
-bekrafta_nedladdningar <- function(handelser, antal_nya, observerad_ms, fonster_sek = 120) {
+bekrafta_nedladdningar <- function(handelser, antal_nya, observerad_ms,
+                                    fonster_sek = 120, trolig_fonster_sek = 15) {
   if (antal_nya == 0 || nrow(handelser) == 0) return(handelser)
   purrr::reduce(seq_len(antal_nya), .init = handelser, function(df, i) {
     pool <- which(
@@ -1245,7 +1304,8 @@ bekrafta_nedladdningar <- function(handelser, antal_nya, observerad_ms, fonster_
         df$tid <= observerad_ms & df$tid >= observerad_ms - fonster_sek * 1000
     )
     if (length(pool) == 0) return(df)
-    troliga <- pool[df$nedladdning[pool] %in% TRUE]
+    troliga <- pool[df$nedladdning[pool] %in% TRUE &
+                       df$tid[pool] >= observerad_ms - trolig_fonster_sek * 1000]
     if (length(troliga) > 0) pool <- troliga
     vald <- pool[which.max(df$tid[pool])]
     df$nedladdning_bekraftad[vald] <- TRUE
@@ -1270,6 +1330,11 @@ bekrafta_nedladdningar <- function(handelser, antal_nya, observerad_ms, fonster_
 #' gadgeten avslutas då på samma sätt som Done (skriptet för det som redan
 #' hanns spelas in skrivs ut/kopieras), istället för att fastna i en
 #' oändlig loop av "Session and underlying target have been closed"-fel.
+#'
+#' Sätt `options(skrapa.debug = TRUE)` innan start för att i R-konsolen
+#' (via `message()`) se exakt vilka filer som upptäcks och vilket klick
+#' som krediteras för varje - användbart om ett genererat skript wrappar
+#' fel klick i `hamta_nedladdning()` och du vill förstå varför.
 #'
 #' @param url Valfri adress att öppna direkt vid start.
 #' @param nedladdningsmapp Mapp som nedladdningar sparas i REDAN UNDER
@@ -1351,43 +1416,38 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
       message("[inspelning] kunde inte stalla in nedladdningsmapp: ", conditionMessage(e))
     })
 
-    # Mtime (inte bara VILKA filnamn som finns) for VARJE fardig fil i
-    # nedladdningsmappen, inte bara det globala max-vardet - en sida som
-    # alltid exporterar till samma, aterskapade filnamn (vanligt t.ex. mot
-    # delade natverksmappar som redan innehaller en tidigare korknings
-    # resultat) skriver over den befintliga filen istallet for att skapa en
-    # ny: ett rent filnamns-diff (setdiff pa list.files()) ser da INGEN
-    # forandring alls, eftersom samma namn redan fanns i mappen sedan
-    # tidigare. mtime andras alltid vid en skrivning/overskrivning, sa den
-    # fangar aven detta fall. En fullstandig fil->mtime-karta (inte bara
-    # max-vardet) later oss dessutom RAKNA hur manga filer som blev klara
-    # mellan tva pollningar - avgorande nar anvandaren hinner klicka flera
-    # nedladdningslankar snabbt efter varandra (se kor_nedladdningskontroll()
-    # nedan). Tillfalliga filer (ar_tempfil() - t.ex. ".crdownload" medan en
-    # nedladdning pagar) filtreras bort HAR, sa de aldrig raknas som en EGEN
-    # "ny fil" nar de dyker upp och sedan ANNU en gang nar de döps om till
-    # sitt riktiga namn - annars skulle en och samma nedladdning kunna
-    # kreditera TVA klick istallet for ett.
+    # VILKA fardiga filer (ar_tempfil() filtrerar bort tillfalliga, t.ex.
+    # ".crdownload" medan en nedladdning pagar) som finns i
+    # nedladdningsmappen. En webblasarnedladdning skriver ALDRIG over en
+    # befintlig fil med samma namn - krockar namnet laggs " (1)", " (2)"
+    # osv till automatiskt (bade Edge och Chrome) - en NY nedladdning
+    # betyder darfor alltid ett NYTT filnamn, och ett rent namnjamforelse
+    # (setdiff mot forra pollningens filnamn) racker for att upptacka den,
+    # utan att behova mtime alls. Det ar viktigt: mtime pa en redan FARDIG
+    # fil kan andras i efterhand av processer utanfor var kontroll (t.ex.
+    # sokindexering, molnsynk eller ett antivirusprogram som skannar filen
+    # nagon sekund efter att den skrivits klart - vanligt pa en IT-styrd
+    # jobbdator) - en sadan "touch" skulle da felaktigt rakas som "ANNU en
+    # ny nedladdning" vid nasta pollning, och kreditera fel klick (sett i
+    # praktiken: ett "oppna panelen"-klick fick krediten for en nedladdning
+    # som i verkligheten redan blivit klar och kredit tidigare).
     # Hela kroppen i tryCatch: det här kors vid varje pollning (var 500:e
     # ms), och ett ofangat fel i ett shiny::observe()-block far hela
     # blocket - inklusive injicera_inspelning()/lasa_av_inspelning() ovan
     # - att sluta kora permanent. En mapp pa en natverksenhet (vanligt for
     # nedladdningsmapp pa jobbdatorer) kan tillfalligt bli otillganglig
     # (kort avbrott, latens) utan att det ska fa HELA inspelningen att dö.
-    las_mtid_karta <- function(mapp) {
+    las_filnamn <- function(mapp) {
       tryCatch({
-        if (!dir.exists(mapp)) return(stats::setNames(numeric(0), character(0)))
+        if (!dir.exists(mapp)) return(character(0))
         filer <- list.files(mapp, full.names = TRUE)
-        filer <- filer[!ar_tempfil(filer)]
-        if (length(filer) == 0) return(stats::setNames(numeric(0), character(0)))
-        info <- suppressWarnings(file.info(filer))
-        stats::setNames(as.numeric(info$mtime), filer)
+        filer[!ar_tempfil(filer)]
       }, error = function(e) {
         message("[inspelning] kunde inte lasa nedladdningsmappen: ", conditionMessage(e))
-        stats::setNames(numeric(0), character(0))
+        character(0)
       })
     }
-    forra_mtid_karta <- shiny::reactiveVal(las_mtid_karta(nedladdningsmapp))
+    forra_filnamn <- shiny::reactiveVal(las_filnamn(nedladdningsmapp))
 
     pausad <- shiny::reactiveVal(FALSE)
     senaste_fel <- shiny::reactiveVal(NULL)
@@ -1409,10 +1469,10 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
       pausad(!pausad())
     })
 
-    # Bekraftar faktiska nedladdningar: for VARJE fardig (icke-tillfallig,
-    # se ar_tempfil()) fil i nedladdningsmappen vars mtime ar NY eller
-    # HOGRE an vid forra kollen, kopplas en fil till det SENASTE obekraftade
-    # klicket som hann ske innan den upptacktes (bekrafta_nedladdningar() -
+    # Bekraftar faktiska nedladdningar: for VARJE NYTT filnamn (icke-
+    # tillfalligt, se ar_tempfil() i las_filnamn()) sedan forra kollen,
+    # kopplas en fil till det SENASTE obekraftade klicket som hann ske
+    # innan den upptacktes (bekrafta_nedladdningar() -
     # se dess egen dokumentation for varfor "senaste" och inte "aldsta"
     # klick anvands: ett klick som ALDRIG ger en fil, t.ex. att bara oppna
     # en meny eller valja en rad i en lista, ska inte kunna fastna som
@@ -1433,16 +1493,35 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
     # nedladdningen i inspelningen kunna ga obekraftad om anvandaren trycker
     # Done innan nasta 500ms-tick hinner upptacka den.
     kor_nedladdningskontroll <- function() {
-      nu_karta <- las_mtid_karta(nedladdningsmapp)
-      forra <- forra_mtid_karta()
-      andrade_filer <- Filter(function(f) {
-        !(f %in% names(forra)) || nu_karta[[f]] > forra[[f]]
-      }, names(nu_karta))
+      nu <- las_filnamn(nedladdningsmapp)
+      forra <- forra_filnamn()
+      # Uppdateras VARJE gang (inte bara nar nagot faktiskt andrats), sa en
+      # fil som tas bort och sedan laddas ner igen (samma namn) racknas som
+      # ny nasta gang - annars skulle den redan finnas i "forra" for alltid.
+      forra_filnamn(nu)
+      andrade_filer <- setdiff(nu, forra)
       if (length(andrade_filer) > 0) {
-        forra_mtid_karta(nu_karta)
-        handelser(bekrafta_nedladdningar(
-          handelser(), length(andrade_filer), as.numeric(Sys.time()) * 1000
-        ))
+        felsok <- isTRUE(getOption("skrapa.debug", FALSE))
+        if (felsok) {
+          for (f in andrade_filer) {
+            message("[skrapa.debug] ny fil: ", f, " (", format(Sys.time(), "%H:%M:%OS3"), ")")
+          }
+        }
+
+        fore <- handelser()
+        efter <- bekrafta_nedladdningar(fore, length(andrade_filer), as.numeric(Sys.time()) * 1000)
+
+        if (felsok) {
+          for (i in which(is.na(fore$nedladdning_bekraftad) & !is.na(efter$nedladdning_bekraftad))) {
+            text_kort <- if (is.na(efter$text[i])) "" else substr(efter$text[i], 1, 40)
+            message(sprintf(
+              "[skrapa.debug] kredit: rad %d, text '%s', nedladdning=%s",
+              i, text_kort, efter$nedladdning[i]
+            ))
+          }
+        }
+
+        handelser(efter)
       }
     }
 
