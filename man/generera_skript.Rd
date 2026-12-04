@@ -10,7 +10,11 @@ generera_skript(handelser, url = NULL, nedladdningsmapp = NULL)
 \item{handelser}{Tibble från lasa_av_inspelning() (kan vara flera
 sammanslagna omgångar).}
 
-\item{url}{Valfri startadress att lägga in en open_url()-rad för.}
+\item{url}{Valfri startadress att lägga in en open_url()-rad för (följt
+av en \code{vanta_pa_stabil_dom(skrap, stabil_tid = 1)}-rad, så tunga
+ensidesappar hinner bli JavaScript-klara innan första klicket, även
+när skriptet körs i ett svep utan de pauser en manuell körning
+rad-för-rad annars ger "gratis").}
 
 \item{nedladdningsmapp}{Mapp som läggs in som en \code{nedladdningsmapp <- ...}
 -rad i skriptets huvud, bara om minst en nedladdning spelades in.
