@@ -50,11 +50,6 @@ anges: letar bland ALLA element efter det med störst
 \code{scrollHeight - clientHeight} bland de vars beräknade \code{overflow-y} är
 \code{auto}/\code{scroll} - annars \code{document.scrollingElement} (normalfallet, en
 vanlig sida utan den här typen av inre scroll-wrapper).
-
-I \code{inspelningsgadget_starta()} finns en knapp ("Scrolla ner i
-inspelningen") som gör precis detta åt dig, så du slipper lämna
-gadgeten eller gå via R-konsolen (som ändå är blockerad så länge
-gadgeten körs).
 }
 \examples{
 \dontrun{

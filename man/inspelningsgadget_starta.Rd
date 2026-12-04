@@ -35,11 +35,6 @@ Done/Cancel i gadgeten) upptäcks det automatiskt inom en halv sekund -
 gadgeten avslutas då på samma sätt som Done (skriptet för det som redan
 hanns spelas in skrivs ut/kopieras), istället för att fastna i en
 oändlig loop av "Session and underlying target have been closed"-fel.
-
-Knappen \strong{"Scrolla ner i inspelningen"} scrollar fram innehåll som
-annars inte går att nå med mushjulet - vanligt på ensidesappar (SPA:er)
-där \verb{<html>}/\verb{<body>} har en fast höjd och en inre \verb{<div>} är den
-som faktiskt scrollar, se \code{scrolla()}.
 }
 \examples{
 \dontrun{
