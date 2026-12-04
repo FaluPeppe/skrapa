@@ -92,6 +92,24 @@ test_that("antal_nya = 0 eller tom handelser-tibble andrar ingenting", {
   )
 })
 
+test_that("ett gammalt felflaggat klick kapar inte krediten for ett farskt, oflaggat klick", {
+  # Reproducerar Riket-fallet: click_7 oppnar bara en panel men blev av
+  # misstag flaggad TRUE av troligNedladdning() (click-eventets mal
+  # landade pa en stor behallare med nedladdningsrelaterad text nagonstans
+  # i sig). click_10 ar den riktiga nedladdningen, men aldrig flaggad.
+  handelser <- dplyr::bind_rows(
+    klick(50, TRUE),   # 7: oppna panelen - FELAKTIGT flaggad
+    klick(53, FALSE),  # 8: valj rad i panelen
+    klick(60, TRUE),   # 9: riktig nedladdning, flaggad
+    klick(70, FALSE)   # 10: riktig nedladdning, inte flaggad
+  )
+
+  handelser <- bekrafta_nedladdningar(handelser, antal_nya = 1, observerad_ms = 62 * 1000)
+  handelser <- bekrafta_nedladdningar(handelser, antal_nya = 1, observerad_ms = 72 * 1000)
+
+  expect_identical(handelser$nedladdning_bekraftad, c(NA, NA, TRUE, TRUE))
+})
+
 test_that("ar_tempfil identifierar tillfalliga nedladdningsfiler", {
   expect_true(ar_tempfil("mapp/fil.xlsx.crdownload"))
   expect_true(ar_tempfil("mapp/Obekraftad 123.crdownload"))
