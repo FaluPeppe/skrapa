@@ -980,11 +980,16 @@ grupp_upprepade_klick <- function(rader) {
 #' @param url Valfri startadress att lägga in en open_url()-rad för.
 #' @param nedladdningsmapp Mapp som läggs in som en `nedladdningsmapp <- ...`
 #'   -rad i skriptets huvud, bara om minst en nedladdning spelades in.
-#'   Default en platshållarsökväg att byta ut.
+#'   Default NULL: lägger in en `hitta_nedladdningsmapp()`-rad istället för
+#'   en bokstavlig sökväg, så skriptet själv hittar en rimlig mapp (den
+#'   inloggade användarens Downloads-mapp, se `hitta_nedladdningsmapp()`)
+#'   även på en annan dator - och du slipper byta ut en platshållarsökväg
+#'   för hand varje gång. Ange en egen sökväg här för att istället lägga in
+#'   den bokstavligt i skriptet.
 #' @return En sammanhängande textsträng med R-kod.
 #' @export
 generera_skript <- function(handelser, url = NULL,
-                            nedladdningsmapp = "C:/temp/nedladdningar") {
+                            nedladdningsmapp = NULL) {
   if (nrow(handelser) == 0) {
     return("# Inga händelser inspelade ännu.")
   }
@@ -1080,17 +1085,27 @@ generera_skript <- function(handelser, url = NULL,
     "",
     "skrap <- starta_skrapsession(headless = FALSE)",
     if (!is.null(url)) sprintf('selenider::open_url("%s", session = skrap$session)', url),
-    if (har_nedladdningar) sprintf(
-      'nedladdningsmapp <- "%s"  # OBS: byt till önskad mapp',
-      # Bakstreck (t.ex. fran Sys.getenv("USERPROFILE"), som pa Windows
-      # alltid innehaller bakstreck: "C:\Users\namn") maste bytas ut innan
-      # varden skrivs in som en R-strangliteral har - annars tolkar R:s
-      # egen parser t.ex. "\U" i den genererade raden som en (trasig)
-      # Unicode-escape nar skriptet senare kors, istallet for ett
-      # bokstavligt bakstreck. Framatstreck fungerar lika bra i sokvagar
-      # pa Windows och behover ingen sadan escaping.
-      gsub("\\\\", "/", nedladdningsmapp)
-    ),
+    if (har_nedladdningar) {
+      if (is.null(nedladdningsmapp)) {
+        # En LIVE-anropad rad istallet for en bokstavlig sokvag - skriptet
+        # hittar da sjalv en rimlig mapp (anvandarens Downloads om den
+        # finns) aven pa en annan dator, och du slipper byta ut en
+        # platshallarsokvag for hand varje gang.
+        "nedladdningsmapp <- hitta_nedladdningsmapp()"
+      } else {
+        sprintf(
+          'nedladdningsmapp <- "%s"  # OBS: byt till önskad mapp',
+          # Bakstreck (t.ex. fran Sys.getenv("USERPROFILE"), som pa Windows
+          # alltid innehaller bakstreck: "C:\Users\namn") maste bytas ut innan
+          # varden skrivs in som en R-strangliteral har - annars tolkar R:s
+          # egen parser t.ex. "\U" i den genererade raden som en (trasig)
+          # Unicode-escape nar skriptet senare kors, istallet for ett
+          # bokstavligt bakstreck. Framatstreck fungerar lika bra i sokvagar
+          # pa Windows och behover ingen sadan escaping.
+          gsub("\\\\", "/", nedladdningsmapp)
+        )
+      }
+    },
     ""
   )
   
@@ -1123,8 +1138,14 @@ generera_skript <- function(handelser, url = NULL,
 #' som faktiskt scrollar, se `scrolla()`.
 #'
 #' @param url Valfri adress att öppna direkt vid start.
-#' @param nedladdningsmapp Läggs in i det genererade skriptets huvud som
-#'   `nedladdningsmapp <- ...`, om minst en nedladdning spelas in.
+#' @param nedladdningsmapp Mapp som nedladdningar sparas i REDAN UNDER
+#'   inspelningen (för att kunna bekräfta riktiga nedladdningar, se
+#'   `generera_skript()`), och som läggs in i det genererade skriptets
+#'   huvud. Default NULL: `hitta_nedladdningsmapp()` används - dels för
+#'   själva inspelningen, dels som en `hitta_nedladdningsmapp()`-rad
+#'   (inte en bokstavlig sökväg) i det genererade skriptet, så det även
+#'   fungerar på en annan dator. Ange en egen sökväg för att istället
+#'   använda (och lägga in bokstavligt) just den mappen.
 #' @param ... Vidarebefordras till starta_skrapsession() (t.ex. browser_path).
 #'
 #' @examples
@@ -1133,12 +1154,27 @@ generera_skript <- function(handelser, url = NULL,
 #' cat(skript)
 #' }
 #' @export
-inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = "C:/temp/nedladdningar", ...) {
+inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
   rlang::check_installed(
     c("shiny", "miniUI", "dplyr", "tibble", "purrr"),
     reason = "for att kora inspelningsgadgeten (inspelningsgadget_starta())"
   )
-  
+
+  # Sparar undan om anvandaren sjalv angav en mapp, eftersom
+  # generera_skript() nedan ska fa NULL (inte den har upplosta mappen) om
+  # ingen gjorde det - annars skulle det genererade skriptet fa en
+  # bokstavlig sokvag fran DEN HAR datorn inbakad, istallet for den
+  # portabla hitta_nedladdningsmapp()-raden.
+  nedladdningsmapp_angiven <- !is.null(nedladdningsmapp)
+  if (is.null(nedladdningsmapp)) {
+    nedladdningsmapp <- hitta_nedladdningsmapp()
+  }
+  # Till generera_skript(): NULL om anvandaren inte sjalv angav en mapp (se
+  # ovan), sa det genererade skriptet far den portabla
+  # hitta_nedladdningsmapp()-raden istallet for en sokvag fran DEN HAR
+  # datorn inbakad.
+  nedladdningsmapp_skript <- if (nedladdningsmapp_angiven) nedladdningsmapp else NULL
+
   ui <- miniUI::miniPage(
     miniUI::gadgetTitleBar("Skrapinspelning"),
     miniUI::miniTabstripPanel(
@@ -1363,7 +1399,7 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = "C:/temp/ned
     })
     
     output$kod_output <- shiny::renderText({
-      generera_skript(handelser(), url = url, nedladdningsmapp = nedladdningsmapp)
+      generera_skript(handelser(), url = url, nedladdningsmapp = nedladdningsmapp_skript)
     })
     
     # Delad av input$done och auto-avslut nar webblasaren stangs av
@@ -1373,7 +1409,7 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = "C:/temp/ned
     # fint (try()/tyst() internt), sa den ar sakstalld aven i auto-fallet.
     avsluta_med_skript <- function() {
       tryCatch(stang_skrapsession(skrap), error = function(e) NULL)
-      skript <- generera_skript(handelser(), url = url, nedladdningsmapp = nedladdningsmapp)
+      skript <- generera_skript(handelser(), url = url, nedladdningsmapp = nedladdningsmapp_skript)
 
       cat(skript, "\n")
 

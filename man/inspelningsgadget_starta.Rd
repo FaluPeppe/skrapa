@@ -4,17 +4,19 @@
 \alias{inspelningsgadget_starta}
 \title{Kör inspelningsgadgeten}
 \usage{
-inspelningsgadget_starta(
-  url = NULL,
-  nedladdningsmapp = "C:/temp/nedladdningar",
-  ...
-)
+inspelningsgadget_starta(url = NULL, nedladdningsmapp = NULL, ...)
 }
 \arguments{
 \item{url}{Valfri adress att öppna direkt vid start.}
 
-\item{nedladdningsmapp}{Läggs in i det genererade skriptets huvud som
-\code{nedladdningsmapp <- ...}, om minst en nedladdning spelas in.}
+\item{nedladdningsmapp}{Mapp som nedladdningar sparas i REDAN UNDER
+inspelningen (för att kunna bekräfta riktiga nedladdningar, se
+\code{generera_skript()}), och som läggs in i det genererade skriptets
+huvud. Default NULL: \code{hitta_nedladdningsmapp()} används - dels för
+själva inspelningen, dels som en \code{hitta_nedladdningsmapp()}-rad
+(inte en bokstavlig sökväg) i det genererade skriptet, så det även
+fungerar på en annan dator. Ange en egen sökväg för att istället
+använda (och lägga in bokstavligt) just den mappen.}
 
 \item{...}{Vidarebefordras till starta_skrapsession() (t.ex. browser_path).}
 }

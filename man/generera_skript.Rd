@@ -4,11 +4,7 @@
 \alias{generera_skript}
 \title{Generera ett komplett R-skript från en logg av inspelade händelser}
 \usage{
-generera_skript(
-  handelser,
-  url = NULL,
-  nedladdningsmapp = "C:/temp/nedladdningar"
-)
+generera_skript(handelser, url = NULL, nedladdningsmapp = NULL)
 }
 \arguments{
 \item{handelser}{Tibble från lasa_av_inspelning() (kan vara flera
@@ -18,7 +14,12 @@ sammanslagna omgångar).}
 
 \item{nedladdningsmapp}{Mapp som läggs in som en \code{nedladdningsmapp <- ...}
 -rad i skriptets huvud, bara om minst en nedladdning spelades in.
-Default en platshållarsökväg att byta ut.}
+Default NULL: lägger in en \code{hitta_nedladdningsmapp()}-rad istället för
+en bokstavlig sökväg, så skriptet själv hittar en rimlig mapp (den
+inloggade användarens Downloads-mapp, se \code{hitta_nedladdningsmapp()})
+även på en annan dator - och du slipper byta ut en platshållarsökväg
+för hand varje gång. Ange en egen sökväg här för att istället lägga in
+den bokstavligt i skriptet.}
 }
 \value{
 En sammanhängande textsträng med R-kod.

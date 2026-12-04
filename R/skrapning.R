@@ -1969,6 +1969,53 @@ rensa_webblasardata <- function(skrap, ladda_om = TRUE) {
   invisible(TRUE)
 }
 
+#' Hitta en rimlig standardmapp för nedladdningar
+#'
+#' Används som standardvärde för `nedladdningsmapp` i
+#' `inspelningsgadget_starta()`/`generera_skript()`, istället för en
+#' platshållarsökväg som annars alltid måste bytas ut för hand innan
+#' skriptet går att köra. Provar i turordning:
+#'
+#' 1. Den inloggade användarens riktiga Hämtade filer/Downloads-mapp
+#'    (Windows: `%USERPROFILE%/Downloads`, macOS/Linux: `~/Downloads`) -
+#'    om den finns används den, eftersom det redan är en mapp du känner
+#'    till och själv håller koll på/tömmer, istället för en ny,
+#'    okänd mapp.
+#' 2. En session-specifik temp-mapp (`tempdir()`), om Downloads-mappen av
+#'    någon anledning saknas (t.ex. en styrd/låst företagsprofil utan en
+#'    vanlig användarmapp) - en varning skrivs ut via `message()`,
+#'    eftersom mappen (och filerna i den) försvinner när R-sessionen
+#'    avslutas.
+#'
+#' @return Mappens sökväg, med framåtsnedstreck oavsett operativsystem
+#'   (säkrast att skriva in i genererad R-kod, se stang_skrapsession()).
+#' @examples
+#' \dontrun{
+#' hitta_nedladdningsmapp()
+#' }
+#' @export
+hitta_nedladdningsmapp <- function() {
+  hemmapp <- if (.Platform$OS.type == "windows") {
+    Sys.getenv("USERPROFILE")
+  } else {
+    Sys.getenv("HOME")
+  }
+
+  kandidat <- if (nzchar(hemmapp)) file.path(hemmapp, "Downloads") else ""
+  if (nzchar(kandidat) && dir.exists(kandidat)) {
+    return(gsub("\\\\", "/", kandidat))
+  }
+
+  fallback <- file.path(tempdir(), "skrapa-nedladdningar")
+  message(
+    "[skrapa] Hittade ingen Downloads-mapp for aktuell anvandare - ",
+    "anvander en temporar mapp istallet: ", fallback,
+    "\nDen forsvinner nar R-sessionen avslutas - flytta filerna darifran ",
+    "direkt efter korning, eller ange en egen nedladdningsmapp."
+  )
+  gsub("\\\\", "/", fallback)
+}
+
 #' Ställ in var Edge ska spara nedladdade filer
 #'
 #' Talar om för Chrome DevTools-protokollet att nedladdningar ska tillåtas
@@ -2009,6 +2056,32 @@ stall_in_nedladdningsmapp <- function(skrap, mapp) {
   invisible(mapp)
 }
 
+#' Hitta ett unikt filnamn genom att lägga på _1, _2, ... (intern)
+#'
+#' Kollar faktiska filer i mappen (inte en egen räknare), så gamla filer
+#' från tidigare körningar i samma mapp aldrig skrivs över - bara det
+#' först lediga numret i mappen just nu används.
+#'
+#' @param fil Sökvägen till en fil som redan finns.
+#' @return En sökväg i samma mapp som garanterat inte redan är upptagen
+#'   av en ANNAN fil (`fil` själv räknas inte som upptagen).
+#' @keywords internal
+unikt_filnamn <- function(fil) {
+  mapp <- dirname(fil)
+  namn <- tools::file_path_sans_ext(basename(fil))
+  andelse <- tools::file_ext(fil)
+  andelse_suffix <- if (nzchar(andelse)) paste0(".", andelse) else ""
+
+  i <- 1
+  repeat {
+    kandidat <- file.path(mapp, paste0(namn, "_", i, andelse_suffix))
+    if (!file.exists(kandidat)) {
+      return(kandidat)
+    }
+    i <- i + 1
+  }
+}
+
 #' Klicka fram en nedladdning och vänta tills filen är klar
 #'
 #' Motsvarigheten till Playwrights `expect_download()`. Ställer in en
@@ -2024,6 +2097,15 @@ stall_in_nedladdningsmapp <- function(skrap, mapp) {
 #' återanvänd nedladdningsmapp) räknas också som en ny nedladdning - det
 #' är filens ändringstidpunkt, inte bara dess namn, som avgör.
 #'
+#' Sidor som alltid exporterar till samma filnamn (vanligt - namnet
+#' bestäms oftast av sidan, inte av dig) skulle annars skriva över samma
+#' fil vid varje anrop, så att bara den SISTA nedladdningen finns kvar när
+#' skriptet är klart. `unikt_namn = TRUE` (default) döper därför om filen
+#' direkt efter att den bekräftats klar, genom att lägga på `_1`, `_2`, ...
+#' före filändelsen - numret väljs genom att faktiskt kolla vilka namn som
+#' redan finns i mappen (inte en egen räknare), så gamla filer från
+#' tidigare körningar i samma mapp aldrig skrivs över heller.
+#'
 #' @param skrap Ett objekt skapat av starta_skrapsession().
 #' @param trigger En funktion utan argument som utför klicket/handlingen som
 #'   startar nedladdningen, t.ex.
@@ -2037,8 +2119,13 @@ stall_in_nedladdningsmapp <- function(skrap, mapp) {
 #'   upp och blir klar.
 #' @param stabil_tid Antal sekunder filstorleken måste vara oförändrad
 #'   innan filen räknas som klar. Höj vid stora filer på långsamma nät.
+#' @param unikt_namn Om TRUE (default), döp om den nedladdade filen så den
+#'   får ett eget, unikt namn (`_1`, `_2`, ... före filändelsen) istället
+#'   för att riskera att skrivas över av en senare nedladdning med samma,
+#'   sidgivna filnamn. Sätt till FALSE för att behålla filens namn precis
+#'   som sidan gav den.
 #'
-#' @return Sökvägen till den nedladdade filen.
+#' @return Sökvägen till den nedladdade (ev. omdöpta) filen.
 #'
 #' @examples
 #' \dontrun{
@@ -2064,7 +2151,8 @@ hamta_nedladdning <- function(skrap,
                               nedladdningsmapp = tempfile("nedladdning-"),
                               monster = NULL,
                               timeout = 30,
-                              stabil_tid = 1) {
+                              stabil_tid = 1,
+                              unikt_namn = TRUE) {
   
   if (!inherits(skrap, "skrapsession")) {
     stop("Objektet ar inte skapat av starta_skrapsession().")
@@ -2131,6 +2219,13 @@ hamta_nedladdning <- function(skrap,
           stabil_sedan <- Sys.time()
         }
         if (as.numeric(difftime(Sys.time(), stabil_sedan, units = "secs")) >= stabil_tid) {
+          if (isTRUE(unikt_namn)) {
+            ny_fil <- unikt_filnamn(fil)
+            if (!identical(ny_fil, fil)) {
+              file.rename(fil, ny_fil)
+              fil <- ny_fil
+            }
+          }
           return(fil)
         }
       } else {
@@ -2171,8 +2266,11 @@ hamta_nedladdning <- function(skrap,
 #'   av en viss typ (vidarebefordras till hamta_nedladdning() för varje
 #'   fil), t.ex. `"\\.xlsx$"` om sidan även har andra nedladdningslänkar
 #'   som inte ska räknas med.
-#' @param timeout_per_fil,stabil_tid Vidarebefordras till
-#'   hamta_nedladdning() för varje enskild fil.
+#' @param timeout_per_fil,stabil_tid,unikt_namn Vidarebefordras till
+#'   hamta_nedladdning() för varje enskild fil - `unikt_namn` är extra
+#'   viktig här, eftersom flera rader/länkar på samma sida ofta ger
+#'   filer med EXAKT samma, sidgivna namn (annars skrivs alla utom den
+#'   sista över).
 #' @param iframe Vidarebefordras till bygg_dokument_js()/klicka_via_text()
 #'   om länkarna ligger i en iframe.
 #'
@@ -2207,6 +2305,7 @@ hamta_flera_nedladdningar <- function(skrap,
                                        monster = NULL,
                                        timeout_per_fil = 30,
                                        stabil_tid = 1,
+                                       unikt_namn = TRUE,
                                        iframe = NULL) {
   if (!inherits(skrap, "skrapsession")) {
     stop("Objektet ar inte skapat av starta_skrapsession().")
@@ -2270,7 +2369,8 @@ hamta_flera_nedladdningar <- function(skrap,
       nedladdningsmapp = nedladdningsmapp,
       monster = monster,
       timeout = timeout_per_fil,
-      stabil_tid = stabil_tid
+      stabil_tid = stabil_tid,
+      unikt_namn = unikt_namn
     )
   }
 

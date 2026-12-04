@@ -13,6 +13,7 @@ hamta_flera_nedladdningar(
   monster = NULL,
   timeout_per_fil = 30,
   stabil_tid = 1,
+  unikt_namn = TRUE,
   iframe = NULL
 )
 }
@@ -37,8 +38,11 @@ av en viss typ (vidarebefordras till hamta_nedladdning() för varje
 fil), t.ex. \code{"\\\\.xlsx$"} om sidan även har andra nedladdningslänkar
 som inte ska räknas med.}
 
-\item{timeout_per_fil, stabil_tid}{Vidarebefordras till
-hamta_nedladdning() för varje enskild fil.}
+\item{timeout_per_fil, stabil_tid, unikt_namn}{Vidarebefordras till
+hamta_nedladdning() för varje enskild fil - \code{unikt_namn} är extra
+viktig här, eftersom flera rader/länkar på samma sida ofta ger
+filer med EXAKT samma, sidgivna namn (annars skrivs alla utom den
+sista över).}
 
 \item{iframe}{Vidarebefordras till bygg_dokument_js()/klicka_via_text()
 om länkarna ligger i en iframe.}
