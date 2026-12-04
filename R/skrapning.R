@@ -488,6 +488,35 @@ stang_skrapsession <- function(skrap) {
   invisible(TRUE)
 }
 
+#' Bygg JS-kod som simulerar ett fullständigt musklick (internt)
+#'
+#' Ett rent `el.click()` utlöser bara click-eventet, inte
+#' pointerdown/mousedown/pointerup/mouseup - och många anpassade widgets
+#' (t.ex. Qlik Sense:s "quickview"-kontroller) öppnar sig på mousedown,
+#' inte click, så ett rent `el.click()` uträttar då ingenting trots att
+#' elementet hittas och "klickas". Den här bygger JS-kod som skickar
+#' hela händelsesekvensen på ett element som redan finns i en
+#' JS-variabel, precis som en riktig användares klick gör.
+#'
+#' @param el_uttryck JS-uttryck (sträng) som pekar på elementet, t.ex. "el"
+#'   eller "els[i]". Utvärderas bara en gång.
+#' @return En textsträng med ett självanropande JS-uttryck (inget
+#'   avslutande semikolon).
+#' @keywords internal
+js_klicka_el <- function(el_uttryck) {
+  sprintf(
+    "(function(e){
+       var o = {bubbles: true, cancelable: true, composed: true, view: window};
+       try { e.dispatchEvent(new PointerEvent('pointerdown', o)); } catch (fel) {}
+       e.dispatchEvent(new MouseEvent('mousedown', o));
+       try { e.dispatchEvent(new PointerEvent('pointerup', o)); } catch (fel) {}
+       e.dispatchEvent(new MouseEvent('mouseup', o));
+       e.click();
+     })(%s)",
+    el_uttryck
+  )
+}
+
 #' Bygg JavaScript som pekar in i en (eventuellt nästlad) iframe
 #'
 #' Genererar en JS-kodsnutt som sätter variabeln `dok` till huvudsidans
@@ -886,7 +915,7 @@ klicka_via_text <- function(skrap, text, selector = "a, button, input[type=butto
        for (var i = 0; i < els.length; i++) {
          if (els[i].textContent.trim() === %s) {
            window.__skrapKlickMarkering = true;
-           els[i].click();
+           %s;
            return true;
          }
        }
@@ -894,7 +923,8 @@ klicka_via_text <- function(skrap, text, selector = "a, button, input[type=butto
      })()",
     bygg_dokument_js(iframe),
     jsonlite::toJSON(selector, auto_unbox = TRUE),
-    jsonlite::toJSON(text, auto_unbox = TRUE)
+    jsonlite::toJSON(text, auto_unbox = TRUE),
+    js_klicka_el("els[i]")
   )
 
   hittad <- vanta_pa_klicktraff(skrap, js, timeout_finns = timeout_finns)
@@ -978,7 +1008,7 @@ klicka_via_klass_och_text <- function(skrap, klass, text, tag = "div",
        for (var i = 0; i < els.length; i++) {
          if (els[i].classList.contains(%s) && els[i].textContent.trim() === %s) {
            window.__skrapKlickMarkering = true;
-           els[i].click();
+           %s;
            return true;
          }
        }
@@ -987,7 +1017,8 @@ klicka_via_klass_och_text <- function(skrap, klass, text, tag = "div",
     bygg_dokument_js(iframe),
     jsonlite::toJSON(tag, auto_unbox = TRUE),
     jsonlite::toJSON(klass, auto_unbox = TRUE),
-    jsonlite::toJSON(text, auto_unbox = TRUE)
+    jsonlite::toJSON(text, auto_unbox = TRUE),
+    js_klicka_el("els[i]")
   )
 
   hittad <- vanta_pa_klicktraff(skrap, js, timeout_finns = timeout_finns)
@@ -1111,11 +1142,12 @@ klicka_via_id <- function(skrap, css, vanta = TRUE, grace = 0.3, timeout = 30,
        var el = dok.querySelector(%s);
        if (!el) return false;
        window.__skrapKlickMarkering = true;
-       el.click();
+       %s;
        return true;
      })()",
     bygg_dokument_js(iframe),
-    jsonlite::toJSON(css, auto_unbox = TRUE)
+    jsonlite::toJSON(css, auto_unbox = TRUE),
+    js_klicka_el("el")
   )
 
   hittad <- vanta_pa_klicktraff(skrap, js, timeout_finns = timeout_finns)
@@ -1150,10 +1182,10 @@ bygg_klick_js_for_kandidat <- function(kandidat, iframe) {
          var el = dok.querySelector(%s);
          if (!el) return false;
          window.__skrapKlickMarkering = true;
-         el.click();
+         %s;
          return true;
        })()",
-      dok, jsonlite::toJSON(kandidat$css, auto_unbox = TRUE)
+      dok, jsonlite::toJSON(kandidat$css, auto_unbox = TRUE), js_klicka_el("el")
     ))
   }
   if (identical(kandidat$typ, "text")) {
@@ -1168,14 +1200,15 @@ bygg_klick_js_for_kandidat <- function(kandidat, iframe) {
          for (var i = 0; i < els.length; i++) {
            if (els[i].textContent.trim() === %s) {
              window.__skrapKlickMarkering = true;
-             els[i].click();
+             %s;
              return true;
            }
          }
          return false;
        })()",
       dok, jsonlite::toJSON(selector, auto_unbox = TRUE),
-      jsonlite::toJSON(kandidat$text, auto_unbox = TRUE)
+      jsonlite::toJSON(kandidat$text, auto_unbox = TRUE),
+      js_klicka_el("els[i]")
     ))
   }
   if (identical(kandidat$typ, "klass_text")) {
@@ -1187,7 +1220,7 @@ bygg_klick_js_for_kandidat <- function(kandidat, iframe) {
          for (var i = 0; i < els.length; i++) {
            if (els[i].classList.contains(%s) && els[i].textContent.trim() === %s) {
              window.__skrapKlickMarkering = true;
-             els[i].click();
+             %s;
              return true;
            }
          }
@@ -1195,7 +1228,8 @@ bygg_klick_js_for_kandidat <- function(kandidat, iframe) {
        })()",
       dok, jsonlite::toJSON(tag, auto_unbox = TRUE),
       jsonlite::toJSON(kandidat$klass, auto_unbox = TRUE),
-      jsonlite::toJSON(kandidat$text, auto_unbox = TRUE)
+      jsonlite::toJSON(kandidat$text, auto_unbox = TRUE),
+      js_klicka_el("els[i]")
     ))
   }
 
@@ -2357,9 +2391,9 @@ hamta_flera_nedladdningar <- function(skrap,
         # på sidan råkar ha identisk synlig text (t.ex. upprepad
         # "Ladda ner"-etikett per rad i en tabell).
         js <- sprintf(
-          "(function() { var els = [...%s.querySelectorAll(%s)].filter(function(e){ return (e.textContent||'').trim() === %s; }); var el = els[%d]; if (el) el.click(); return !!el; })();",
+          "(function() { var els = [...%s.querySelectorAll(%s)].filter(function(e){ return (e.textContent||'').trim() === %s; }); var el = els[%d]; if (el) %s; return !!el; })();",
           dok, jsonlite::toJSON(css, auto_unbox = TRUE),
-          jsonlite::toJSON(text, auto_unbox = TRUE), n - 1L
+          jsonlite::toJSON(text, auto_unbox = TRUE), n - 1L, js_klicka_el("el")
         )
         traff <- vanta_kor_js(skrap, js)
         if (!isTRUE(traff)) {

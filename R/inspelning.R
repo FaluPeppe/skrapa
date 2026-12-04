@@ -1252,32 +1252,37 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
       message("[inspelning] kunde inte stalla in nedladdningsmapp: ", conditionMessage(e))
     })
 
-    # Senaste andringstidpunkten (mtime) bland filerna i nedladdningsmappen,
-    # inte bara VILKA filnamn som finns - en sida som alltid exporterar
-    # till samma, aterskapade filnamn (vanligt t.ex. mot delade natverks-
-    # mappar som redan innehaller en tidigare korknings resultat) skriver
-    # over den befintliga filen istallet for att skapa en ny: ett rent
-    # filnamns-diff (setdiff pa list.files()) ser da INGEN forandring alls,
-    # eftersom samma namn redan fanns i mappen sedan tidigare. mtime andras
-    # alltid vid en skrivning/overskrivning, sa den fangar aven detta fall.
+    # Mtime (inte bara VILKA filnamn som finns) for VARJE fil i
+    # nedladdningsmappen, inte bara det globala max-vardet - en sida som
+    # alltid exporterar till samma, aterskapade filnamn (vanligt t.ex. mot
+    # delade natverksmappar som redan innehaller en tidigare korknings
+    # resultat) skriver over den befintliga filen istallet for att skapa en
+    # ny: ett rent filnamns-diff (setdiff pa list.files()) ser da INGEN
+    # forandring alls, eftersom samma namn redan fanns i mappen sedan
+    # tidigare. mtime andras alltid vid en skrivning/overskrivning, sa den
+    # fangar aven detta fall. En fullstandig fil->mtime-karta (inte bara
+    # max-vardet) later oss dessutom RAKNA hur manga filer som blev klara
+    # mellan tva pollningar - avgorande nar anvandaren hinner klicka
+    # flera nedladdningslankar snabbt efter varandra (se nedan).
     # Hela kroppen i tryCatch: det här kors vid varje pollning (var 500:e
     # ms), och ett ofangat fel i ett shiny::observe()-block far hela
     # blocket - inklusive injicera_inspelning()/lasa_av_inspelning() ovan
     # - att sluta kora permanent. En mapp pa en natverksenhet (vanligt for
     # nedladdningsmapp pa jobbdatorer) kan tillfalligt bli otillganglig
     # (kort avbrott, latens) utan att det ska fa HELA inspelningen att dö.
-    las_senaste_mtid <- function(mapp) {
+    las_mtid_karta <- function(mapp) {
       tryCatch({
-        if (!dir.exists(mapp)) return(-Inf)
-        info <- suppressWarnings(file.info(list.files(mapp, full.names = TRUE)))
-        if (nrow(info) == 0) return(-Inf)
-        suppressWarnings(max(as.numeric(info$mtime), na.rm = TRUE))
+        if (!dir.exists(mapp)) return(stats::setNames(numeric(0), character(0)))
+        filer <- list.files(mapp, full.names = TRUE)
+        if (length(filer) == 0) return(stats::setNames(numeric(0), character(0)))
+        info <- suppressWarnings(file.info(filer))
+        stats::setNames(as.numeric(info$mtime), filer)
       }, error = function(e) {
         message("[inspelning] kunde inte lasa nedladdningsmappen: ", conditionMessage(e))
-        -Inf
+        stats::setNames(numeric(0), character(0))
       })
     }
-    senaste_fil_mtid <- shiny::reactiveVal(las_senaste_mtid(nedladdningsmapp))
+    forra_mtid_karta <- shiny::reactiveVal(las_mtid_karta(nedladdningsmapp))
 
     pausad <- shiny::reactiveVal(FALSE)
     senaste_fel <- shiny::reactiveVal(NULL)
@@ -1345,25 +1350,39 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
         handelser(dplyr::bind_rows(handelser(), nya))
       }
 
-      # Bekraftar faktiska nedladdningar: andras senaste mtime bland
-      # filerna i nedladdningsmappen sedan forra kollen (en ny fil dyker
+      # Bekraftar faktiska nedladdningar: for VARJE fil i nedladdningsmappen
+      # vars mtime ar NY eller HOGRE an vid forra kollen (en ny fil dyker
       # upp - fardig eller pabörjad, ".crdownload"/".tmp" raknas ocksa -
       # ELLER en BEFINTLIG fil skrivs over, t.ex. nar en sida alltid
       # exporterar till samma aterskapade filnamn i en redan anvand mapp),
-      # markeras det senaste ej redan bekraftade klicket som en VERKLIG
-      # nedladdning. generera_skript() anvander detta istallet for
+      # markeras ETT ej redan bekraftat klick som en VERKLIG nedladdning -
+      # de ALDSTA obekraftade klicken forst, i den ordning de spelades in.
+      # Rakna ANTALET forandrade filer (inte bara OM minst en andrades) ar
+      # avgorande: klickar anvandaren tva nedladdningslankar snabbt efter
+      # varandra (vanligt - t.ex. "Konsumtion" direkt foljt av
+      # "Produktion" pa samma sida) kan BADA filerna hinna bli klara
+      # mellan tva pollningar (var 500:e ms) - att bara kolla "blev NAGON
+      # fil klar?" skulle da bara bekrafta DET SENASTE av de tva klicken,
+      # och det forsta skulle aldrig wrappas i hamta_nedladdning() i det
+      # genererade skriptet trots att det ocksa faktiskt gav en fil.
+      # generera_skript() anvander nedladdning_bekraftad istallet for
       # troligNedladdning()s textgissning for att avgora vilka klick som
       # ska wrappas i hamta_nedladdning() - sa en meny-oppnande knapp som
       # rakar ha ett ord som "download" i sin aria-label (men aldrig sjalv
       # producerar en fil) slipper felaktigt wrappas och ge ett oskyldigt
       # men forvirrande "ingen nedladdning"-fel i det genererade skriptet.
-      nu_mtid <- las_senaste_mtid(nedladdningsmapp)
-      if (nu_mtid > senaste_fil_mtid()) {
-        senaste_fil_mtid(nu_mtid)
+      nu_karta <- las_mtid_karta(nedladdningsmapp)
+      forra <- forra_mtid_karta()
+      andrade_filer <- Filter(function(f) {
+        !(f %in% names(forra)) || nu_karta[[f]] > forra[[f]]
+      }, names(nu_karta))
+      if (length(andrade_filer) > 0) {
+        forra_mtid_karta(nu_karta)
         df <- handelser()
         ej_bekraftade <- which(df$hantelse == "click" & is.na(df$nedladdning_bekraftad))
-        if (length(ej_bekraftade) > 0) {
-          df$nedladdning_bekraftad[max(ej_bekraftade)] <- TRUE
+        antal <- min(length(andrade_filer), length(ej_bekraftade))
+        if (antal > 0) {
+          df$nedladdning_bekraftad[utils::head(ej_bekraftade, antal)] <- TRUE
           handelser(df)
         }
       }

@@ -224,6 +224,20 @@ höj det med `timeout_finns`:
 klicka_via_id(skrap, "#knapp", timeout_finns = 20)
 ```
 
+**Klicket hittar elementet och "lyckas", men ingenting händer synligt**
+(vanligt på anpassade dropdown-/combobox-widgets, t.ex. Qlik Sense:s
+"quickview"-kontroller) - klick-funktionerna simulerar sedan version
+0.16.4 en fullständig musklicksekvens (pointerdown/mousedown/pointerup/
+mouseup/click), inte bara click-eventet. En del widgets lyssnar på
+mousedown istället för click för att öppna sin panel - ett rent
+klick-event (det enda ett vanligt `element.click()` i JavaScript ger)
+uträttar då ingenting trots att elementet hittades. Uppstår problemet
+ändå, kontrollera i webbläsarens konsol (F12 → Elements → välj-element-
+verktyget) vilket element som FAKTISKT ligger överst där du klickar - på
+en del sidor är det en osynlig/dold `<select>` med bara EN `<option>`
+(en renodlad tillgänglighetsspegel, inte en riktig flervalslista) som är
+det riktiga klickmålet, inte den synliga rutan ovanpå.
+
 **Går inte att scrolla ner till botten av sidan i ett synligt fönster**
 (vanligt under `inspelningsgadget_starta()` eller `headless = FALSE`). chromote
 kan tvinga fram en fast virtuell skärmstorlek (`bredd`/`hojd`) via Chrome
