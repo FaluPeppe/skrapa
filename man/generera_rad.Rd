@@ -21,8 +21,15 @@ det, men vissa sidor bryter mot det, så det kontrolleras precis som
 title (båda avgörande för ikonknappar utan synlig text, och ofta
 stabilare än genererade CSS-klasser som t.ex. Material-UI kan hasha
 om mellan driftsättningar), unik text, unik klass+text, och till sist
-den inspelade DOM-sökvägen (garanterat unik, men känslig för att
-positionen kan skifta mellan inspelning och körning). Finns bara EN
+en eller flera inspelade DOM-sökvägar (garanterat unika, men känsliga
+för att positionen kan skifta mellan inspelning och körning) - en per
+förälder som hade ett unikt id vid inspelningstillfället, från närmast
+(kortast) till längst bort (längst, men ankrad på en förälder högre
+upp i DOM-trädet). Ett sådant närmaste id behöver inte vara STABILT
+bara för att det var unikt just då (t.ex. ett löpnummer som byts ut
+vid varje omritning på en del Qlik-baserade sidor) - de längre,
+fjärmare kandidaterna finns med som en ärlig chans att ändå hitta
+elementet vid en senare körning. Finns bara EN
 kandidat genereras en enkel, fristående rad
 (klicka_via_id()/klicka_via_text()/klicka_via_klass_och_text()).
 Finns FLERA genereras istället en klicka_robust()-rad som provar dem i

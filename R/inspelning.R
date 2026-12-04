@@ -120,12 +120,22 @@ injicera_inspelning <- function(skrap) {
       // Bygger en CSS-sökväg baserad på elementets position i DOM-trädet
       // (t.ex. '#innehall > div:nth-of-type(2) > button:nth-of-type(1)'),
       // som sista utväg för element utan id/klass/text att pålitligt matcha
-      // på. Klättrar uppåt tills den hittar en FÖRÄLDER med ett id och
-      // ankrar där istället för vid <body> - moderna sidor saknar ofta id
-      // på det klickade elementet självt, men har nästan alltid ett
-      // längre upp (en sektion/container), vilket gör sökvägen mycket
-      // kortare och mindre bräcklig än att alltid räkna hela vägen från
-      // body. Hittas inget id alls blir det body-varianten som innan.
+      // på. Klättrar uppåt och samlar EN kandidat per FÖRÄLDER som har ett
+      // id - istället för att stanna vid den FÖRSTA (narmast, kortast)
+      // sådana föräldern, fortsätter klättringen hela vägen till <body>,
+      // eftersom en förälders id kan vara unikt vid inspelningstillfället
+      // (idAntal() <= 1) utan att för den skull vara STABILT - sett på en
+      // Qlik-baserad sida där en rads id var ett löpnummer som bytte sig
+      // vid varje omritning av tabellen, medan en högre upp liggande
+      // behållare hade ett äkta, varaktigt UUID-baserat id. Kandidaterna
+      // returneras newline-separerade, från närmast/kortast (men
+      // eventuellt instabil) till längst bort/längst (men mer varaktig) -
+      // generera_rad() provar dem i just den ordningen via klicka_robust(),
+      // så en instabil närmaste kandidat INTE längre gör hela klicket
+      // omöjligt att återskapa, bara mindre föredraget (det trimmas bort
+      // av sig själv om det alltid är en senare kandidat som vinner, se
+      // klicka_robust()). Hittas inget id alls blir det (precis som innan)
+      // en ensam body-ankrad kandidat.
       // OBS: litar bara på en förälders id som ankare om idAntal() (se
       // nedan) bekräftar att det faktiskt är unikt på sidan - annars
       // klättras det förbi (precis som om elementet saknade id) och nästa
@@ -135,12 +145,14 @@ injicera_inspelning <- function(skrap) {
       // för (se generera_rad()), och bli lika missvisande.
       function sokvag(el) {
         if (!el || el.nodeType !== 1) return '';
+        var kandidater = [];
         var delar = [];
         var cur = el;
         while (cur && cur.nodeType === 1 && cur !== document.body) {
           if (cur.id && idAntal(cur.id) <= 1) {
-            delar.unshift('#' + CSS.escape(cur.id));
-            return delar.join(' > ');
+            kandidater.push(
+              '#' + CSS.escape(cur.id) + (delar.length ? ' > ' + delar.join(' > ') : '')
+            );
           }
           var idx = 1, sib = cur;
           while ((sib = sib.previousElementSibling)) {
@@ -149,7 +161,10 @@ injicera_inspelning <- function(skrap) {
           delar.unshift(cur.tagName.toLowerCase() + ':nth-of-type(' + idx + ')');
           cur = cur.parentElement;
         }
-        return 'body > ' + delar.join(' > ');
+        if (kandidater.length === 0) {
+          kandidater.push('body > ' + delar.join(' > '));
+        }
+        return kandidater.join('\\n');
       }
 
       // Räknar hur många element på sidan som skulle matcha varje möjlig
@@ -535,8 +550,15 @@ kryssruta_kommentar <- function() {
 #' title (båda avgörande för ikonknappar utan synlig text, och ofta
 #' stabilare än genererade CSS-klasser som t.ex. Material-UI kan hasha
 #' om mellan driftsättningar), unik text, unik klass+text, och till sist
-#' den inspelade DOM-sökvägen (garanterat unik, men känslig för att
-#' positionen kan skifta mellan inspelning och körning). Finns bara EN
+#' en eller flera inspelade DOM-sökvägar (garanterat unika, men känsliga
+#' för att positionen kan skifta mellan inspelning och körning) - en per
+#' förälder som hade ett unikt id vid inspelningstillfället, från närmast
+#' (kortast) till längst bort (längst, men ankrad på en förälder högre
+#' upp i DOM-trädet). Ett sådant närmaste id behöver inte vara STABILT
+#' bara för att det var unikt just då (t.ex. ett löpnummer som byts ut
+#' vid varje omritning på en del Qlik-baserade sidor) - de längre,
+#' fjärmare kandidaterna finns med som en ärlig chans att ändå hitta
+#' elementet vid en senare körning. Finns bara EN
 #' kandidat genereras en enkel, fristående rad
 #' (klicka_via_id()/klicka_via_text()/klicka_via_klass_och_text()).
 #' Finns FLERA genereras istället en klicka_robust()-rad som provar dem i
@@ -576,6 +598,25 @@ generera_rad <- function(rad) {
   iframe_arg <- function(iframe) {
     if (is.na(iframe) || !nzchar(iframe)) return("")
     sprintf(', iframe = "%s"', aria_stad(iframe))
+  }
+
+  # sokvag() (injicera_inspelning()) kan innehålla FLERA newline-separerade
+  # kandidater - en per förälder med ett (vid inspelningstillfället) unikt
+  # id, från närmast (kortast, men kan råka vara ett instabilt löpnummer-
+  # id som byts ut vid varje omritning - sett på en Qlik-baserad sida) till
+  # längst bort (längre sökväg, men ankrad på en mer varaktig förälder,
+  # t.ex. ett UUID-baserat id). alla_sokvagar() ger hela listan (till
+  # klicka_robust() nedan, som en egen kandidat per nivå - misslyckas den
+  # närmaste får en senare, stabilare nivå en ärlig chans att rädda
+  # klicket). forsta_sokvag() ger bara den första (för de enklare
+  # select/input-fallen nedan, som bara stödjer EN CSS-sökväg).
+  alla_sokvagar <- function(s) {
+    if (is.na(s) || !nzchar(s)) return(character(0))
+    strsplit(s, "\n", fixed = TRUE)[[1]]
+  }
+  forsta_sokvag <- function(s) {
+    v <- alla_sokvagar(s)
+    if (length(v) == 0) NA_character_ else v[[1]]
   }
 
   if (rad$hantelse == "click") {
@@ -673,9 +714,9 @@ generera_rad <- function(rad) {
         typ = "klass_text", klass = forsta_klass, text = rad$text, tag = rad$tag
       )
     }
-    if (!is.na(rad$sokvag) && nzchar(rad$sokvag)) {
+    for (sv in alla_sokvagar(rad$sokvag)) {
       kandidater[[length(kandidater) + 1]] <- list(
-        typ = "css", css = rad$sokvag,
+        typ = "css", css = sv,
         varning = sprintf("sökväg via DOM-position (tag=%s) - bräckligt, verifiera", rad$tag)
       )
     }
@@ -708,7 +749,7 @@ generera_rad <- function(rad) {
   # session" mot vissa sidor - valj_i_lista()/textruta_inmatning() är
   # redan vägen paketets egna funktioner går, och undviker problemet helt.
   if (rad$hantelse == "change" && rad$tag == "select") {
-    css <- if (!is.na(rad$id) && nzchar(rad$id)) sprintf("#%s", rad$id) else rad$sokvag
+    css <- if (!is.na(rad$id) && nzchar(rad$id)) sprintf("#%s", rad$id) else forsta_sokvag(rad$sokvag)
     if (is.na(css) || !nzchar(css)) {
       return(sprintf(
         '# OBS: select utan id/sökväg - komplettera CSS-selektor manuellt. Valt: "%s"',
@@ -740,7 +781,7 @@ generera_rad <- function(rad) {
   }
 
   if (rad$hantelse == "change") {
-    css <- if (!is.na(rad$id) && nzchar(rad$id)) sprintf("#%s", rad$id) else rad$sokvag
+    css <- if (!is.na(rad$id) && nzchar(rad$id)) sprintf("#%s", rad$id) else forsta_sokvag(rad$sokvag)
     if (is.na(css) || !nzchar(css)) {
       return(sprintf(
         '# OBS: inmatningsfält utan id/sökväg - komplettera CSS-selektor manuellt. Värde: "%s"',
