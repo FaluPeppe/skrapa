@@ -1155,6 +1155,71 @@ generera_skript <- function(handelser, url = NULL,
 
 # --- 4. Shiny-gadget (lokal kontrollpanel) ---------------------------------
 
+#' Är sökvägen en tillfällig/ofullständig nedladdningsfil? (internt)
+#'
+#' Webbläsare skriver en nedladdning till en TILLFÄLLIG fil medan den
+#' pågår (t.ex. `namn.xlsx.crdownload` i Chrome/Edge, `.part`/`.tmp` i
+#' andra webbläsare) och döper om den till det riktiga filnamnet först
+#' när den är klar. Räknas en sådan tillfällig fil som en EGEN "ny fil"
+#' i `las_mtid_karta()`s jämförelse mot förra pollningen, räknas samma
+#' nedladdning dubbelt (en gång när den tillfälliga filen dyker upp/växer,
+#' en gång till när den färdiga döps om) - vilket krediterar FLER klick
+#' än det faktiskt gjordes nedladdningar. Filtreras bort av
+#' `las_mtid_karta()` innan jämförelsen, så bara den FÄRDIGA filen
+#' räknas.
+#'
+#' @param sokvag En eller flera sökvägar.
+#' @return En logisk vektor, samma längd som `sokvag`.
+#' @keywords internal
+ar_tempfil <- function(sokvag) {
+  namn <- basename(sokvag)
+  grepl("\\.(crdownload|tmp|partial|download)$", namn, ignore.case = TRUE) |
+    grepl("^(~\\$|\\.~lock)", namn)
+}
+
+#' Koppla ihop nyupptäckta färdiga filer med de klick som orsakade dem (internt)
+#'
+#' Används av `inspelningsgadget_starta()`s pollningsloop (och en sista gång
+#' i `avsluta_med_skript()`) för att avgöra VILKA klick som faktiskt gav en
+#' nedladdning. Till skillnad från att bara kreditera det äldsta obekräftade
+#' klicket (som gör att ett klick som ALDRIG ger en fil - t.ex. att öppna en
+#' meny eller välja en rad i en lista - fastnar som obekräftat i evighet och
+#' felaktigt kapar åt sig krediten för en SENARE, orelaterad nedladdning):
+#' varje nyupptäckt fil kopplas till det SENASTE obekräftade klicket som
+#' hann ske innan filen upptäcktes, inom ett tidsfönster (`fonster_sek`) -
+#' och om något av de klicken redan flaggats av `troligNedladdning()` (i
+#' injicera_inspelning()s JS, kolumnen `nedladdning`) föredras det framför
+#' ett oflaggat klick i samma fönster.
+#'
+#' @param handelser Tibblen från `inspelningsgadget_starta()`s
+#'   `handelser()` - måste ha kolumnerna `hantelse`, `tid` (ms sedan epoch,
+#'   samma klocka som JS:ens `Date.now()`), `nedladdning` och
+#'   `nedladdning_bekraftad`.
+#' @param antal_nya Antal nyupptäckta färdiga filer sedan förra pollningen.
+#' @param observerad_ms Tidpunkten (ms sedan epoch, `as.numeric(Sys.time()) * 1000`)
+#'   då filerna upptäcktes.
+#' @param fonster_sek Hur långt tillbaka i tiden (sekunder) ett obekräftat
+#'   klick får ligga för att fortfarande vara en kandidat. Default 120 -
+#'   ett klick äldre än det är orimligt långt ifrån att vara orsaken.
+#' @return `handelser`, med `nedladdning_bekraftad` uppdaterad för de klick
+#'   som krediterades.
+#' @keywords internal
+bekrafta_nedladdningar <- function(handelser, antal_nya, observerad_ms, fonster_sek = 120) {
+  if (antal_nya == 0 || nrow(handelser) == 0) return(handelser)
+  purrr::reduce(seq_len(antal_nya), .init = handelser, function(df, i) {
+    pool <- which(
+      df$hantelse == "click" & is.na(df$nedladdning_bekraftad) &
+        df$tid <= observerad_ms & df$tid >= observerad_ms - fonster_sek * 1000
+    )
+    if (length(pool) == 0) return(df)
+    troliga <- pool[df$nedladdning[pool] %in% TRUE]
+    if (length(troliga) > 0) pool <- troliga
+    vald <- pool[which.max(df$tid[pool])]
+    df$nedladdning_bekraftad[vald] <- TRUE
+    df
+  })
+}
+
 #' Kör inspelningsgadgeten
 #'
 #' Startar en synlig skrapsession, injicerar inspelnings-JS:en, och visar
@@ -1246,13 +1311,14 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
     # inspelningen (annars har Edge ingen installning alls och nedladdningar
     # kan hamna i webblasarens vanliga nedladdningsmapp, eller blockeras).
     # Detta ar ocksa vad som gor det mojligt att nedan bekrafta VERKLIGA
-    # nedladdningar - se senaste_fil_mtid/observe-blocket - istallet for
-    # att bara gissa pa klickets text/aria-label som troligNedladdning() gor.
+    # nedladdningar - se kor_nedladdningskontroll()/bekrafta_nedladdningar() -
+    # istallet for att bara gissa pa klickets text/aria-label som
+    # troligNedladdning() gor.
     tryCatch(stall_in_nedladdningsmapp(skrap, nedladdningsmapp), error = function(e) {
       message("[inspelning] kunde inte stalla in nedladdningsmapp: ", conditionMessage(e))
     })
 
-    # Mtime (inte bara VILKA filnamn som finns) for VARJE fil i
+    # Mtime (inte bara VILKA filnamn som finns) for VARJE fardig fil i
     # nedladdningsmappen, inte bara det globala max-vardet - en sida som
     # alltid exporterar till samma, aterskapade filnamn (vanligt t.ex. mot
     # delade natverksmappar som redan innehaller en tidigare korknings
@@ -1262,8 +1328,13 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
     # tidigare. mtime andras alltid vid en skrivning/overskrivning, sa den
     # fangar aven detta fall. En fullstandig fil->mtime-karta (inte bara
     # max-vardet) later oss dessutom RAKNA hur manga filer som blev klara
-    # mellan tva pollningar - avgorande nar anvandaren hinner klicka
-    # flera nedladdningslankar snabbt efter varandra (se nedan).
+    # mellan tva pollningar - avgorande nar anvandaren hinner klicka flera
+    # nedladdningslankar snabbt efter varandra (se kor_nedladdningskontroll()
+    # nedan). Tillfalliga filer (ar_tempfil() - t.ex. ".crdownload" medan en
+    # nedladdning pagar) filtreras bort HAR, sa de aldrig raknas som en EGEN
+    # "ny fil" nar de dyker upp och sedan ANNU en gang nar de döps om till
+    # sitt riktiga namn - annars skulle en och samma nedladdning kunna
+    # kreditera TVA klick istallet for ett.
     # Hela kroppen i tryCatch: det här kors vid varje pollning (var 500:e
     # ms), och ett ofangat fel i ett shiny::observe()-block far hela
     # blocket - inklusive injicera_inspelning()/lasa_av_inspelning() ovan
@@ -1274,6 +1345,7 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
       tryCatch({
         if (!dir.exists(mapp)) return(stats::setNames(numeric(0), character(0)))
         filer <- list.files(mapp, full.names = TRUE)
+        filer <- filer[!ar_tempfil(filer)]
         if (length(filer) == 0) return(stats::setNames(numeric(0), character(0)))
         info <- suppressWarnings(file.info(filer))
         stats::setNames(as.numeric(info$mtime), filer)
@@ -1303,6 +1375,43 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
     shiny::observeEvent(input$stoppa_inspelning, {
       pausad(!pausad())
     })
+
+    # Bekraftar faktiska nedladdningar: for VARJE fardig (icke-tillfallig,
+    # se ar_tempfil()) fil i nedladdningsmappen vars mtime ar NY eller
+    # HOGRE an vid forra kollen, kopplas en fil till det SENASTE obekraftade
+    # klicket som hann ske innan den upptacktes (bekrafta_nedladdningar() -
+    # se dess egen dokumentation for varfor "senaste" och inte "aldsta"
+    # klick anvands: ett klick som ALDRIG ger en fil, t.ex. att bara oppna
+    # en meny eller valja en rad i en lista, ska inte kunna fastna som
+    # obekraftat i evighet och darmed felaktigt kapa at sig krediten for en
+    # SENARE, orelaterad nedladdning). Rakna ANTALET forandrade filer (inte
+    # bara OM minst en andrades) ar avgorande: klickar anvandaren tva
+    # nedladdningslankar snabbt efter varandra (vanligt - t.ex.
+    # "Konsumtion" direkt foljt av "Produktion" pa samma sida) kan BADA
+    # filerna hinna bli klara mellan tva pollningar (var 500:e ms).
+    # generera_skript() anvander nedladdning_bekraftad istallet for
+    # troligNedladdning()s textgissning for att avgora vilka klick som ska
+    # wrappas i hamta_nedladdning() - sa en meny-oppnande knapp som rakar
+    # ha ett ord som "download" i sin aria-label (men aldrig sjalv
+    # producerar en fil) slipper felaktigt wrappas och ge ett oskyldigt men
+    # forvirrande "ingen nedladdning"-fel i det genererade skriptet.
+    # Anropas bade fran pollningsloopen nedan OCH en sista gang fran
+    # avsluta_med_skript() innan sessionen stangs - annars skulle den sista
+    # nedladdningen i inspelningen kunna ga obekraftad om anvandaren trycker
+    # Done innan nasta 500ms-tick hinner upptacka den.
+    kor_nedladdningskontroll <- function() {
+      nu_karta <- las_mtid_karta(nedladdningsmapp)
+      forra <- forra_mtid_karta()
+      andrade_filer <- Filter(function(f) {
+        !(f %in% names(forra)) || nu_karta[[f]] > forra[[f]]
+      }, names(nu_karta))
+      if (length(andrade_filer) > 0) {
+        forra_mtid_karta(nu_karta)
+        handelser(bekrafta_nedladdningar(
+          handelser(), length(andrade_filer), as.numeric(Sys.time()) * 1000
+        ))
+      }
+    }
 
     timer <- shiny::reactiveTimer(500)
     shiny::observe({
@@ -1350,42 +1459,7 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
         handelser(dplyr::bind_rows(handelser(), nya))
       }
 
-      # Bekraftar faktiska nedladdningar: for VARJE fil i nedladdningsmappen
-      # vars mtime ar NY eller HOGRE an vid forra kollen (en ny fil dyker
-      # upp - fardig eller pabörjad, ".crdownload"/".tmp" raknas ocksa -
-      # ELLER en BEFINTLIG fil skrivs over, t.ex. nar en sida alltid
-      # exporterar till samma aterskapade filnamn i en redan anvand mapp),
-      # markeras ETT ej redan bekraftat klick som en VERKLIG nedladdning -
-      # de ALDSTA obekraftade klicken forst, i den ordning de spelades in.
-      # Rakna ANTALET forandrade filer (inte bara OM minst en andrades) ar
-      # avgorande: klickar anvandaren tva nedladdningslankar snabbt efter
-      # varandra (vanligt - t.ex. "Konsumtion" direkt foljt av
-      # "Produktion" pa samma sida) kan BADA filerna hinna bli klara
-      # mellan tva pollningar (var 500:e ms) - att bara kolla "blev NAGON
-      # fil klar?" skulle da bara bekrafta DET SENASTE av de tva klicken,
-      # och det forsta skulle aldrig wrappas i hamta_nedladdning() i det
-      # genererade skriptet trots att det ocksa faktiskt gav en fil.
-      # generera_skript() anvander nedladdning_bekraftad istallet for
-      # troligNedladdning()s textgissning for att avgora vilka klick som
-      # ska wrappas i hamta_nedladdning() - sa en meny-oppnande knapp som
-      # rakar ha ett ord som "download" i sin aria-label (men aldrig sjalv
-      # producerar en fil) slipper felaktigt wrappas och ge ett oskyldigt
-      # men forvirrande "ingen nedladdning"-fel i det genererade skriptet.
-      nu_karta <- las_mtid_karta(nedladdningsmapp)
-      forra <- forra_mtid_karta()
-      andrade_filer <- Filter(function(f) {
-        !(f %in% names(forra)) || nu_karta[[f]] > forra[[f]]
-      }, names(nu_karta))
-      if (length(andrade_filer) > 0) {
-        forra_mtid_karta(nu_karta)
-        df <- handelser()
-        ej_bekraftade <- which(df$hantelse == "click" & is.na(df$nedladdning_bekraftad))
-        antal <- min(length(andrade_filer), length(ej_bekraftade))
-        if (antal > 0) {
-          df$nedladdning_bekraftad[utils::head(ej_bekraftade, antal)] <- TRUE
-          handelser(df)
-        }
-      }
+      kor_nedladdningskontroll()
     })
 
     output$status_rad <- shiny::renderText({
@@ -1441,7 +1515,47 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
     # genererade skriptet, forsoker kopiera det till urklipp, och avslutar
     # gadgeten. stang_skrapsession() tal om en redan dod process/session
     # fint (try()/tyst() internt), sa den ar sakstalld aven i auto-fallet.
+    #
+    # Innan sessionen stangs: lasa in de sista handelserna och vanta in en
+    # eventuell PAGAENDE nedladdning, och kor sedan nedladdningskontrollen
+    # EN sista gang - annars skulle en nedladdning som startades strax
+    # innan Done trycktes (eller strax innan webblasarfonstret stangdes)
+    # kunna missa de sista 500ms-tick:en i pollningsloopen OCH hinna bli
+    # avbruten av att stang_skrapsession() dodar webblasarprocessen mitt i.
     avsluta_med_skript <- function() {
+      if (skrap$process$is_alive()) {
+        nya <- tryCatch(
+          lasa_av_inspelning(skrap),
+          error = function(e) {
+            message("[inspelning] lasa_av_inspelning (vid avslut) fel: ", conditionMessage(e))
+            NULL
+          }
+        )
+        if (!is.null(nya) && nrow(nya) > 0) {
+          handelser(dplyr::bind_rows(handelser(), nya))
+        }
+
+        Sys.sleep(0.5)
+        vantat <- 0.5
+        finns_tempfiler <- function() {
+          tryCatch({
+            filer <- list.files(nedladdningsmapp, full.names = TRUE)
+            any(ar_tempfil(filer))
+          }, error = function(e) FALSE)
+        }
+        meddelat <- FALSE
+        while (isTRUE(finns_tempfiler()) && vantat < 15) {
+          if (!meddelat && vantat > 1) {
+            message("[inspelning] vantar pa pagaende nedladdning...")
+            meddelat <- TRUE
+          }
+          Sys.sleep(0.25)
+          vantat <- vantat + 0.25
+        }
+      }
+
+      kor_nedladdningskontroll()
+
       tryCatch(stang_skrapsession(skrap), error = function(e) NULL)
       skript <- generera_skript(handelser(), url = url, nedladdningsmapp = nedladdningsmapp_skript)
 
