@@ -227,16 +227,21 @@ klicka_via_id(skrap, "#knapp", timeout_finns = 20)
 **Klicket hittar elementet och "lyckas", men ingenting händer synligt**
 (vanligt på anpassade dropdown-/combobox-widgets, t.ex. Qlik Sense:s
 "quickview"-kontroller) - klick-funktionerna simulerar sedan version
-0.16.4 en fullständig musklicksekvens (pointerdown/mousedown/pointerup/
-mouseup/click), inte bara click-eventet. En del widgets lyssnar på
-mousedown istället för click för att öppna sin panel - ett rent
-klick-event (det enda ett vanligt `element.click()` i JavaScript ger)
-uträttar då ingenting trots att elementet hittades. Uppstår problemet
-ändå, kontrollera i webbläsarens konsol (F12 → Elements → välj-element-
-verktyget) vilket element som FAKTISKT ligger överst där du klickar - på
-en del sidor är det en osynlig/dold `<select>` med bara EN `<option>`
-(en renodlad tillgänglighetsspegel, inte en riktig flervalslista) som är
-det riktiga klickmålet, inte den synliga rutan ovanpå.
+0.16.5 ett realistiskt musklick: pointerdown/mousedown/pointerup/mouseup/
+click med elementets faktiska skärmkoordinater, `button`/`detail`/
+`pointerId` ifyllda precis som en äkta musklick (och rullar fram
+elementet i vy om det ligger utanför synfältet). En del widgets har en
+delegerad lyssnare (ofta på `document`) som avgör om klicket landade
+INNANFÖR elementet just via dessa koordinater - ett klick utan dem (det
+enda ett vanligt `element.click()` i JavaScript ger: koordinaterna
+(0, 0) och `detail = 0`) tolkas då som ett klick utanför, och uträttar
+ingenting trots att elementet hittades och hela händelsesekvensen
+skickades. Uppstår problemet ändå, kontrollera i webbläsarens konsol
+(F12 → Elements → välj-element-verktyget) vilket element som FAKTISKT
+ligger överst där du klickar - på en del sidor är det en osynlig/dold
+`<select>` med bara EN `<option>` (en renodlad tillgänglighetsspegel,
+inte en riktig flervalslista) som är det riktiga klickmålet, inte den
+synliga rutan ovanpå.
 
 **Går inte att scrolla ner till botten av sidan i ett synligt fönster**
 (vanligt under `inspelningsgadget_starta()` eller `headless = FALSE`). chromote

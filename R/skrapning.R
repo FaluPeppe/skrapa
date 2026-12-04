@@ -488,15 +488,21 @@ stang_skrapsession <- function(skrap) {
   invisible(TRUE)
 }
 
-#' Bygg JS-kod som simulerar ett fullständigt musklick (internt)
+#' Bygg JS-kod som simulerar ett realistiskt musklick (internt)
 #'
-#' Ett rent `el.click()` utlöser bara click-eventet, inte
-#' pointerdown/mousedown/pointerup/mouseup - och många anpassade widgets
-#' (t.ex. Qlik Sense:s "quickview"-kontroller) öppnar sig på mousedown,
-#' inte click, så ett rent `el.click()` uträttar då ingenting trots att
-#' elementet hittas och "klickas". Den här bygger JS-kod som skickar
-#' hela händelsesekvensen på ett element som redan finns i en
-#' JS-variabel, precis som en riktig användares klick gör.
+#' Ett rent `el.click()` utlöser bara click-eventet med koordinaterna
+#' (0, 0) och `detail = 0` - och många anpassade widgets (t.ex. Qlik
+#' Sense:s "quickview"-kontroller) har en delegerad mousedown-lyssnare
+#' (ofta på `document`) som avgör om klicket landade INNANFÖR elementet
+#' just via dessa koordinater. Ett klick utan riktiga koordinater (eller
+#' utan `button`/`detail`/`pointerId` ifyllda som en äkta musklick har)
+#' tolkas då som ett klick UTANFÖR, och widgeten uträttar ingenting -
+#' trots att både pointerdown/mousedown/pointerup/mouseup/click redan
+#' skickas i rätt ordning. Den här bygger JS-kod som räknar ut
+#' elementets faktiska skärmläge (rullar fram det i vy om det ligger
+#' utanför) och fyller i koordinater och övriga fält precis som en äkta
+#' användares klick gör, på ett element som redan finns i en
+#' JS-variabel.
 #'
 #' @param el_uttryck JS-uttryck (sträng) som pekar på elementet, t.ex. "el"
 #'   eller "els[i]". Utvärderas bara en gång.
@@ -506,12 +512,23 @@ stang_skrapsession <- function(skrap) {
 js_klicka_el <- function(el_uttryck) {
   sprintf(
     "(function(e){
-       var o = {bubbles: true, cancelable: true, composed: true, view: window};
-       try { e.dispatchEvent(new PointerEvent('pointerdown', o)); } catch (fel) {}
-       e.dispatchEvent(new MouseEvent('mousedown', o));
-       try { e.dispatchEvent(new PointerEvent('pointerup', o)); } catch (fel) {}
-       e.dispatchEvent(new MouseEvent('mouseup', o));
-       e.click();
+       var w = e.ownerDocument.defaultView;
+       var r = e.getBoundingClientRect();
+       if (r.bottom < 0 || r.top > w.innerHeight || r.right < 0 || r.left > w.innerWidth) {
+         e.scrollIntoView({block: 'center', inline: 'nearest'});
+         r = e.getBoundingClientRect();
+       }
+       var x = r.left + r.width / 2, y = r.top + r.height / 2;
+       var bas = {bubbles: true, cancelable: true, composed: true, view: w,
+                  clientX: x, clientY: y, screenX: x, screenY: y,
+                  button: 0, detail: 1, pointerId: 1, pointerType: 'mouse', isPrimary: true};
+       var med = function (o) { return Object.assign({}, bas, o); };
+       try { e.dispatchEvent(new w.PointerEvent('pointerdown', med({buttons: 1}))); } catch (fel) {}
+       var ejStoppad = e.dispatchEvent(new w.MouseEvent('mousedown', med({buttons: 1})));
+       if (ejStoppad && typeof e.focus === 'function') e.focus({preventScroll: true});
+       try { e.dispatchEvent(new w.PointerEvent('pointerup', med({buttons: 0}))); } catch (fel) {}
+       e.dispatchEvent(new w.MouseEvent('mouseup', med({buttons: 0})));
+       e.dispatchEvent(new w.MouseEvent('click', med({buttons: 0})));
      })(%s)",
     el_uttryck
   )
