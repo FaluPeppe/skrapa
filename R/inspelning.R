@@ -1240,12 +1240,8 @@ generera_skript <- function(handelser, url = NULL,
 #' Webbläsare skriver en nedladdning till en TILLFÄLLIG fil medan den
 #' pågår (t.ex. `namn.xlsx.crdownload` i Chrome/Edge, `.part`/`.tmp` i
 #' andra webbläsare) och döper om den till det riktiga filnamnet först
-#' när den är klar. Räknas en sådan tillfällig fil som en EGEN "ny fil"
-#' i `las_mtid_karta()`s jämförelse mot förra pollningen, räknas samma
-#' nedladdning dubbelt (en gång när den tillfälliga filen dyker upp, en
-#' gång till när den färdiga döps om) - vilket krediterar FLER klick än
-#' det faktiskt gjordes nedladdningar. Filtreras bort av `las_mtid_karta()`
-#' innan jämförelsen, så bara den FÄRDIGA filen räknas.
+#' när den är klar. Används av `vanta_pa_nedladdningar_klara()` (se
+#' `R/skrapning.R`) för att veta när en nedladdning fortfarande pågår.
 #'
 #' @param sokvag En eller flera sökvägar.
 #' @return En logisk vektor, samma längd som `sokvag`.
@@ -1313,6 +1309,55 @@ bekrafta_nedladdningar <- function(handelser, antal_nya, observerad_ms,
   })
 }
 
+#' Bearbeta köade CDP-nedladdningshändelser och uppdatera krediter (internt)
+#'
+#' Tar en lista med nedladdningshändelser (byggd av
+#' `inspelningsgadget_starta()`s `Browser.downloadWillBegin`/
+#' `downloadProgress`-callbacks, se dess dokumentation för varför CDP:s
+#' egna händelser används istället för att gissa från filsystemet) och
+#' applicerar dem i ordning: varje NY `start`-händelse (ett guid som inte
+#' redan finns i `nedladdningar`) registreras och krediterar exakt ETT
+#' klick via `bekrafta_nedladdningar()`, med den händelsens EGEN tidpunkt
+#' - inte en delad "nu"-tidpunkt för hela kön - så flera nedladdningar i
+#' samma pollning fortfarande krediteras var för sig i rätt ordning. En
+#' `progress`-händelse (bara `completed`/`canceled` köas - se
+#' `downloadProgress`-callbacken) uppdaterar bara statusen för ett redan
+#' känt guid; saknas guidet (progress utan föregående start, borde
+#' normalt inte inträffa) görs ingenting. En `canceled`-nedladdning
+#' behåller sin kredit (klicket skedde trots allt, oavsett om
+#' nedladdningen senare avbröts).
+#'
+#' @param ko En lista händelser, var och en en lista med `typ` ("start"
+#'   eller "progress"), `guid`, `filnamn`, `status`, `ms` (ms sedan
+#'   epoch, samma klocka som `Date.now()`/`as.numeric(Sys.time()) * 1000`).
+#' @param handelser Tibblen från `inspelningsgadget_starta()`s
+#'   `handelser()` - se `bekrafta_nedladdningar()`.
+#' @param nedladdningar En tibble (`guid`, `start_ms`, `filnamn`,
+#'   `status`) över kända nedladdningar så här långt.
+#' @return En lista med `handelser` och `nedladdningar`, båda uppdaterade.
+#' @keywords internal
+bearbeta_nedladdningshandelser <- function(ko, handelser, nedladdningar) {
+  for (h in ko) {
+    if (identical(h$typ, "start")) {
+      if (h$guid %in% nedladdningar$guid) next
+      nedladdningar <- dplyr::bind_rows(nedladdningar, tibble::tibble(
+        guid = h$guid, start_ms = h$ms,
+        filnamn = if (is.null(h$filnamn)) NA_character_ else h$filnamn,
+        status = NA_character_
+      ))
+      handelser <- bekrafta_nedladdningar(handelser, 1, h$ms)
+    } else if (identical(h$typ, "progress")) {
+      idx <- which(nedladdningar$guid == h$guid)
+      if (length(idx) == 0) next
+      nedladdningar$status[idx] <- h$status
+      if (identical(h$status, "canceled")) {
+        message("[inspelning] en nedladdning avbröts (guid ", h$guid, ")")
+      }
+    }
+  }
+  list(handelser = handelser, nedladdningar = nedladdningar)
+}
+
 #' Kör inspelningsgadgeten
 #'
 #' Startar en synlig skrapsession, injicerar inspelnings-JS:en, och visar
@@ -1332,9 +1377,10 @@ bekrafta_nedladdningar <- function(handelser, antal_nya, observerad_ms,
 #' oändlig loop av "Session and underlying target have been closed"-fel.
 #'
 #' Sätt `options(skrapa.debug = TRUE)` innan start för att i R-konsolen
-#' (via `message()`) se exakt vilka filer som upptäcks och vilket klick
-#' som krediteras för varje - användbart om ett genererat skript wrappar
-#' fel klick i `hamta_nedladdning()` och du vill förstå varför.
+#' (via `message()`) se exakt vilka nedladdningshändelser webbläsaren
+#' rapporterar och vilket klick som krediteras för varje - användbart om
+#' ett genererat skript wrappar fel klick i `hamta_nedladdning()` och du
+#' vill förstå varför.
 #'
 #' @param url Valfri adress att öppna direkt vid start.
 #' @param nedladdningsmapp Mapp som nedladdningar sparas i REDAN UNDER
@@ -1416,46 +1462,56 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
       message("[inspelning] kunde inte stalla in nedladdningsmapp: ", conditionMessage(e))
     })
 
-    # Mtime (inte bara VILKA filnamn som finns) for VARJE fardig (icke-
-    # tillfallig, se ar_tempfil()) fil i nedladdningsmappen. Provade en
-    # ren filnamnsjamforelse (setdiff mot forra pollningens filnamn) i ett
-    # tidigare forsok, i tron att en webblasarnedladdning aldrig skriver
-    # over en befintlig fil - det stammer INTE generellt: bekraftat i
-    # praktiken mot tillvaxtverkets statistikportal att flera av sidans
-    # egna Excel-exporter ANVANDER SAMMA filnamn oavsett vilket urval
-    # (t.ex. geografisk niva) som gjorts, och den nedladdning som styrs
-    # programmatiskt via CDP (Browser.setDownloadBehavior, utan nagon
-    # Spara-dialog) da skriver over den befintliga filen tyst istallet for
-    # att webblasaren sjalv dopar om den (" (1)" osv - det beteendet hor
-    # ihop med Spara-dialogen, som aldrig visas har). En ren
-    # filnamnsjamforelse missade da HELA nedladdningar (samma namn fanns
-    # redan, ingen "ny" fil upptacktes), trots att de faktiskt lyckades -
-    # sett i praktiken som att fyra av sex riktiga filer aldrig blev
-    # krediterade alls. mtime andras alltid vid en skrivning/
-    # overskrivning, sa den fangar aven detta fall - de kandidater som
-    # faktiskt ANVANDER unika filnamn per nedladdning fangas naturligtvis
-    # ocksa, eftersom en helt ny sokvag alltid raknas som "andrad" (den
-    # fanns ju inte i forra kartan alls).
-    # Hela kroppen i tryCatch: det här kors vid varje pollning (var 500:e
-    # ms), och ett ofangat fel i ett shiny::observe()-block far hela
-    # blocket - inklusive injicera_inspelning()/lasa_av_inspelning() ovan
-    # - att sluta kora permanent. En mapp pa en natverksenhet (vanligt for
-    # nedladdningsmapp pa jobbdatorer) kan tillfalligt bli otillganglig
-    # (kort avbrott, latens) utan att det ska fa HELA inspelningen att dö.
-    las_mtid_karta <- function(mapp) {
-      tryCatch({
-        if (!dir.exists(mapp)) return(stats::setNames(numeric(0), character(0)))
-        filer <- list.files(mapp, full.names = TRUE)
-        filer <- filer[!ar_tempfil(filer)]
-        if (length(filer) == 0) return(stats::setNames(numeric(0), character(0)))
-        info <- suppressWarnings(file.info(filer))
-        stats::setNames(as.numeric(info$mtime), filer)
-      }, error = function(e) {
-        message("[inspelning] kunde inte lasa nedladdningsmappen: ", conditionMessage(e))
-        stats::setNames(numeric(0), character(0))
+    # Bekraftar VERKLIGA nedladdningar via webblasarens EGNA CDP-handelser
+    # (Browser.downloadWillBegin/downloadProgress, pa-slagna av
+    # eventsEnabled = TRUE i stall_in_nedladdningsmapp()) istallet for att
+    # gissa fran filsystemet. Provade bade filnamnsjamforelse och
+    # mtime-jamforelse i tidigare forsok - ingen av dem racker: sidan
+    # anvander FASTA filnamn som skrivs over mellan geografinivaer, och
+    # tva nedladdningar som blir klara inom samma 500ms-pollning (vanligt
+    # vid tva snabba klick i rad, t.ex. Konsumtion direkt foljt av
+    # Produktion) rankas da som EN enda andring - och Windows/antivirus
+    # kan i efterhand rora en redan fardig fils mtime (markering om att
+    # filen kommer fran internet, skanning), vilket ger en FALSK extra
+    # andring. En mapp kan inte skilja de har fallen at - men webblasaren
+    # vet exakt: varje nedladdning far ett eget, unikt guid fran
+    # downloadWillBegin (en gang per nedladdning, oavsett filnamn), och
+    # downloadProgress rapporterar nar den blir completed/canceled.
+    #
+    # Callbacken kors utanfor Shinys reaktiva kontext (chromote hanterar
+    # dem via sin egen event-loop) - skriver darfor INTE till en
+    # reactiveVal direkt i dem, utan bara till en vanlig (icke-reaktiv)
+    # miljo (dl_ko). kor_nedladdningskontroll() (i pollningsloopen nedan)
+    # tommer sedan kon och uppdaterar handelser() dar det ar sakert.
+    # Registreras bara pa webblasarniva (skrap$chrom) - den fangar aven
+    # nedladdningar fran nya flikar/popup-fonster, och skickar SAMMA guid
+    # som flikniva skulle ge (ingen anledning att lyssna pa bada).
+    dl_ko <- new.env()
+    dl_ko$h <- list()
+    nedladdningar_store <- new.env()
+    nedladdningar_store$tbl <- tibble::tibble(
+      guid = character(), start_ms = double(), filnamn = character(), status = character()
+    )
+    avreg_start <- NULL
+    avreg_progress <- NULL
+    tryCatch({
+      avreg_start <- skrap$chrom$Browser$downloadWillBegin(callback_ = function(e) {
+        dl_ko$h[[length(dl_ko$h) + 1]] <- list(
+          typ = "start", guid = e$guid, filnamn = e$suggestedFilename %||% NA_character_,
+          status = NA_character_, ms = as.numeric(Sys.time()) * 1000
+        )
       })
-    }
-    forra_mtid_karta <- shiny::reactiveVal(las_mtid_karta(nedladdningsmapp))
+      avreg_progress <- skrap$chrom$Browser$downloadProgress(callback_ = function(e) {
+        if (!identical(e$state, "inProgress")) {
+          dl_ko$h[[length(dl_ko$h) + 1]] <- list(
+            typ = "progress", guid = e$guid, filnamn = NA_character_,
+            status = e$state, ms = as.numeric(Sys.time()) * 1000
+          )
+        }
+      })
+    }, error = function(e) {
+      message("[inspelning] kunde inte lyssna pa nedladdningshandelser: ", conditionMessage(e))
+    })
 
     pausad <- shiny::reactiveVal(FALSE)
     senaste_fel <- shiny::reactiveVal(NULL)
@@ -1477,63 +1533,52 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
       pausad(!pausad())
     })
 
-    # Bekraftar faktiska nedladdningar: for VARJE fardig (icke-tillfallig,
-    # se ar_tempfil()) fil i nedladdningsmappen vars mtime ar NY eller
-    # HOGRE an vid forra kollen, kopplas en fil till det SENASTE obekraftade
-    # klicket som hann ske innan den upptacktes (bekrafta_nedladdningar() -
-    # se dess egen dokumentation for varfor "senaste" och inte "aldsta"
-    # klick anvands: ett klick som ALDRIG ger en fil, t.ex. att bara oppna
-    # en meny eller valja en rad i en lista, ska inte kunna fastna som
-    # obekraftat i evighet och darmed felaktigt kapa at sig krediten for en
-    # SENARE, orelaterad nedladdning). Rakna ANTALET forandrade filer (inte
-    # bara OM minst en andrades) ar avgorande: klickar anvandaren tva
-    # nedladdningslankar snabbt efter varandra (vanligt - t.ex.
-    # "Konsumtion" direkt foljt av "Produktion" pa samma sida) kan BADA
-    # filerna hinna bli klara mellan tva pollningar (var 500:e ms).
-    # generera_skript() anvander nedladdning_bekraftad istallet for
-    # troligNedladdning()s textgissning for att avgora vilka klick som ska
-    # wrappas i hamta_nedladdning() - sa en meny-oppnande knapp som rakar
-    # ha ett ord som "download" i sin aria-label (men aldrig sjalv
-    # producerar en fil) slipper felaktigt wrappas och ge ett oskyldigt men
-    # forvirrande "ingen nedladdning"-fel i det genererade skriptet.
+    # Tommer dl_ko (fylld av CDP-callbackerna ovan) och applicerar
+    # handelserna via bearbeta_nedladdningshandelser() - se dess
+    # dokumentation for sjalva krediteringslogiken. generera_skript()
+    # anvander nedladdning_bekraftad istallet for troligNedladdning()s
+    # textgissning for att avgora vilka klick som ska wrappas i
+    # hamta_nedladdning() - sa en meny-oppnande knapp som rakar ha ett ord
+    # som "download" i sin aria-label (men aldrig sjalv producerar en fil)
+    # slipper felaktigt wrappas och ge ett oskyldigt men forvirrande
+    # "ingen nedladdning"-fel i det genererade skriptet.
     # Anropas bade fran pollningsloopen nedan OCH en sista gang fran
-    # avsluta_med_skript() innan sessionen stangs - annars skulle den sista
-    # nedladdningen i inspelningen kunna ga obekraftad om anvandaren trycker
-    # Done innan nasta 500ms-tick hinner upptacka den.
+    # avsluta_med_skript() innan sessionen stangs - annars skulle en
+    # nedladdning som precis startat kunna missa bade sista 500ms-tick:en
+    # och sjalva avregistreringen av callbackerna.
     kor_nedladdningskontroll <- function() {
-      nu_karta <- las_mtid_karta(nedladdningsmapp)
-      forra <- forra_mtid_karta()
-      andrade_filer <- Filter(function(f) {
-        !(f %in% names(forra)) || nu_karta[[f]] > forra[[f]]
-      }, names(nu_karta))
-      # Uppdateras VARJE gang (inte bara nar nagot faktiskt andrats), sa en
-      # fil som tas bort och sedan laddas ner igen racknas mot sitt NYA
-      # mtime nasta gang - annars skulle den gamla mtime:n ligga kvar i
-      # "forra" for alltid.
-      forra_mtid_karta(nu_karta)
-      if (length(andrade_filer) > 0) {
-        felsok <- isTRUE(getOption("skrapa.debug", FALSE))
-        if (felsok) {
-          for (f in andrade_filer) {
-            message("[skrapa.debug] ny fil: ", f, " (", format(Sys.time(), "%H:%M:%OS3"), ")")
-          }
+      if (length(dl_ko$h) == 0) return(invisible(NULL))
+      ko <- dl_ko$h
+      dl_ko$h <- list()
+
+      felsok <- isTRUE(getOption("skrapa.debug", FALSE))
+      if (felsok) {
+        for (h in ko) {
+          message(sprintf(
+            "[skrapa.debug] handelse: typ=%s guid=%s fil=%s status=%s (%s)",
+            h$typ, h$guid,
+            if (is.na(h$filnamn)) "" else h$filnamn,
+            if (is.na(h$status)) "" else h$status,
+            format(Sys.time(), "%H:%M:%OS3")
+          ))
         }
-
-        fore <- handelser()
-        efter <- bekrafta_nedladdningar(fore, length(andrade_filer), as.numeric(Sys.time()) * 1000)
-
-        if (felsok) {
-          for (i in which(is.na(fore$nedladdning_bekraftad) & !is.na(efter$nedladdning_bekraftad))) {
-            text_kort <- if (is.na(efter$text[i])) "" else substr(efter$text[i], 1, 40)
-            message(sprintf(
-              "[skrapa.debug] kredit: rad %d, text '%s', nedladdning=%s",
-              i, text_kort, efter$nedladdning[i]
-            ))
-          }
-        }
-
-        handelser(efter)
       }
+
+      fore <- handelser()
+      resultat <- bearbeta_nedladdningshandelser(ko, fore, nedladdningar_store$tbl)
+      nedladdningar_store$tbl <- resultat$nedladdningar
+
+      if (felsok) {
+        for (i in which(is.na(fore$nedladdning_bekraftad) & !is.na(resultat$handelser$nedladdning_bekraftad))) {
+          text_kort <- if (is.na(resultat$handelser$text[i])) "" else substr(resultat$handelser$text[i], 1, 40)
+          message(sprintf(
+            "[skrapa.debug] kredit: rad %d, text '%s', nedladdning=%s",
+            i, text_kort, resultat$handelser$nedladdning[i]
+          ))
+        }
+      }
+
+      handelser(resultat$handelser)
     }
 
     timer <- shiny::reactiveTimer(500)
@@ -1640,10 +1685,14 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
     # fint (try()/tyst() internt), sa den ar sakstalld aven i auto-fallet.
     #
     # Innan sessionen stangs: lasa in de sista handelserna och vanta in en
-    # eventuell PAGAENDE nedladdning, och kor sedan nedladdningskontrollen
-    # EN sista gang - annars skulle en nedladdning som startades strax
+    # eventuell PAGAENDE nedladdning (via samma CDP-handelser som
+    # kor_nedladdningskontroll() - en nedladdning kan starta flera
+    # sekunder EFTER klicket medan servern bygger filen, sa det racker
+    # inte att bara vanta en kort, fast paus), och kor sedan
+    # nedladdningskontrollen EN sista gang innan callbackerna
+    # avregistreras - annars skulle en nedladdning som startades strax
     # innan Done trycktes (eller strax innan webblasarfonstret stangdes)
-    # kunna missa de sista 500ms-tick:en i pollningsloopen OCH hinna bli
+    # kunna missa bade sista 500ms-tick:en i pollningsloopen OCH hinna bli
     # avbruten av att stang_skrapsession() dodar webblasarprocessen mitt i.
     avsluta_med_skript <- function() {
       if (skrap$process$is_alive()) {
@@ -1659,10 +1708,36 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
         }
 
         Sys.sleep(0.5)
-        vanta_pa_nedladdningar_klara(nedladdningsmapp)
+        vantat <- 0.5
+        meddelat <- FALSE
+        repeat {
+          kor_nedladdningskontroll()
+          # chromotes CDP-meddelanden hanteras via paketet later - under
+          # Shinys egen reaktiva loop pumpas den automatiskt, men den har
+          # (synkrona) repeat/Sys.sleep()-loopen kor UTANFOR den loopen,
+          # sa den maste pumpas for hand har for att en nyss anlanen
+          # nedladdningshandelse overhuvudtaget ska hinna triggas.
+          if (rlang::is_installed("later")) later::run_now()
+
+          nt <- nedladdningar_store$tbl
+          alla_klara <- all(nt$status %in% c("completed", "canceled"))
+          klick_tider <- handelser()$tid[handelser()$hantelse == "click"]
+          sista_klick_ms <- suppressWarnings(max(klick_tider, na.rm = TRUE))
+          tid_sedan_klick <- (as.numeric(Sys.time()) * 1000 - sista_klick_ms) / 1000
+          if (alla_klara && (!is.finite(tid_sedan_klick) || tid_sedan_klick >= 1)) break
+          if (vantat >= 15) break
+          if (!meddelat && vantat > 1) {
+            message("[inspelning] vantar pa pagaende nedladdning...")
+            meddelat <- TRUE
+          }
+          Sys.sleep(0.25)
+          vantat <- vantat + 0.25
+        }
       }
 
       kor_nedladdningskontroll()
+      if (is.function(avreg_start)) avreg_start()
+      if (is.function(avreg_progress)) avreg_progress()
 
       tryCatch(stang_skrapsession(skrap), error = function(e) NULL)
       skript <- generera_skript(handelser(), url = url, nedladdningsmapp = nedladdningsmapp_skript)

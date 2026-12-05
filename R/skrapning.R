@@ -2092,16 +2092,25 @@ stall_in_nedladdningsmapp <- function(skrap, mapp) {
   # enskilda flikens session) varierar mellan Chrome/Edge-versioner - satt
   # pa BADA for att vara saker. try() pa webblasarnivan eftersom vissa
   # versioner avvisar kommandot dar nar det saknar browserContextId.
+  # eventsEnabled = TRUE slar pa Browser.downloadWillBegin/downloadProgress-
+  # handelserna CDP annars inte skickar - anvands av inspelningsgadgeten
+  # (se kor_nedladdningskontroll() i inspelningsgadget_starta()) for att
+  # bekrafta VERKLIGA nedladdningar via webblasarens egen, entydiga
+  # (per guid) rapportering istallet for att gissa fran filsystemet (se
+  # den funktionens dokumentation for varfor filsystemet inte racker).
+  # Ofarligt aven nar inget lyssnar pa handelserna.
   try(
     skrap$chrom$Browser$setDownloadBehavior(
       behavior = "allow",
-      downloadPath = mapp_norm
+      downloadPath = mapp_norm,
+      eventsEnabled = TRUE
     ),
     silent = TRUE
   )
   skrap$session$driver$Browser$setDownloadBehavior(
     behavior = "allow",
-    downloadPath = mapp_norm
+    downloadPath = mapp_norm,
+    eventsEnabled = TRUE
   )
   
   invisible(mapp)
