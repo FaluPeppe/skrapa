@@ -573,6 +573,30 @@ js_synlig_villkor <- function(el_uttryck, synlig = FALSE) {
   )
 }
 
+#' Bygg ett extra JS-villkor som kräver att className innehåller en delsträng (internt)
+#'
+#' Som `js_synlig_villkor()`, men för att filtrera på att ett elements
+#' `className` INNEHÅLLER en given delsträng (skiftlägeskänsligt) - t.ex.
+#' en variant-token som bara är en DEL av ett sammansatt klassnamn
+#' (`digi-button--variation-primary`), där `classList.contains()` (en
+#' exakt token-matchning) inte räcker. Se `klicka_via_text()`s
+#' `klass_innehaller`-parameter.
+#'
+#' @param el_uttryck JS-uttryck som pekar på elementet, t.ex. `"els[i]"`.
+#'   Utvärderas två gånger - ska vara billigt och sidoeffektfritt.
+#' @param klass_innehaller Delsträngen att leta efter, eller NULL (default)
+#'   för inget extra villkor alls (tom sträng - oförändrat beteende).
+#' @return En textsträng att klistra in direkt efter ett befintligt
+#'   JS-booleskt uttryck - antingen tom, eller på formen `" && (...)"`.
+#' @keywords internal
+js_klass_innehaller_villkor <- function(el_uttryck, klass_innehaller = NULL) {
+  if (is.null(klass_innehaller)) return("")
+  sprintf(
+    " && (typeof %s.className === 'string' ? %s.className : '').indexOf(%s) !== -1",
+    el_uttryck, el_uttryck, jsonlite::toJSON(klass_innehaller, auto_unbox = TRUE)
+  )
+}
+
 #' Bygg ett JS-uttryck som hittar ETT element, ev. bara bland synliga träffar (internt)
 #'
 #' Default (`synlig = FALSE`) ger exakt samma uttryck som ett bart
@@ -1046,32 +1070,53 @@ vanta_pa_klicktraff <- function(skrap, js, timeout_finns, intervall = 0.2) {
 #'   TVÅ knappar/element med exakt samma text, där den första i
 #'   dokumentordning råkar vara dold. Default FALSE (oförändrat
 #'   beteende).
+#' @param klass_innehaller Valfri delsträng (skiftlägeskänslig) som
+#'   elementets `className` måste INNEHÅLLA för att räknas som en träff.
+#'   Löser t.ex. att en sida har två knappar med EXAKT samma text men
+#'   olika variant (en primär och en sekundär "Ladda ner tabell"-knapp),
+#'   där bara klassen skiljer (`digi-button--variation-primary` vs.
+#'   `-secondary`): `klass_innehaller = "variation-primary"`. OBS: det
+#'   är en delsträngsmatchning mot HELA `className`-strängen, inte en
+#'   exakt klasstoken (jämför `klicka_via_klass_och_text()`, som kräver
+#'   en exakt klass) - nödvändigt eftersom variant-token ofta bara är en
+#'   DEL av ett sammansatt klassnamn. Default NULL: ingen klassfiltrering
+#'   (oförändrat beteende).
+#' @param nr Vilken träff (1-indexerad, efter ev. `synlig`-/
+#'   `klass_innehaller`-filtrering) som ska klickas, om flera matchar.
+#'   Default 1 (den första, oförändrat beteende).
 #'
 #' @return Inget (osynligt TRUE). Kastar fel om ingen match hittas.
 #'
 #' @examples
 #' \dontrun{
 #' klicka_via_text(skrap, "Alla kommuner")
+#' klicka_via_text(skrap, "Ladda ner tabell", synlig = TRUE, klass_innehaller = "variation-primary")
 #' }
 #' @export
 klicka_via_text <- function(skrap, text, selector = "a, button, input[type=button], input[type=submit], label",
                             vanta = TRUE, grace = 0.3, timeout = 30,
                             timeout_finns = 10, dom_stabil_tid = 0.3, iframe = NULL,
-                            synlig = FALSE) {
+                            synlig = FALSE, klass_innehaller = NULL, nr = 1) {
   if (!inherits(skrap, "skrapsession")) {
     stop("Objektet ar inte skapat av starta_skrapsession().")
   }
   rlang::check_installed("jsonlite")
 
+  klass_villkor <- js_klass_innehaller_villkor("els[i]", klass_innehaller)
+
   js <- sprintf(
     "(function(){
        %s
        var els = dok.querySelectorAll(%s);
+       var traff = 0;
        for (var i = 0; i < els.length; i++) {
-         if (els[i].textContent.trim() === %s%s) {
-           window.__skrapKlickMarkering = true;
-           %s;
-           return true;
+         if (els[i].textContent.trim() === %s%s%s) {
+           traff++;
+           if (traff === %d) {
+             window.__skrapKlickMarkering = true;
+             %s;
+             return true;
+           }
          }
        }
        return false;
@@ -1080,6 +1125,8 @@ klicka_via_text <- function(skrap, text, selector = "a, button, input[type=butto
     jsonlite::toJSON(selector, auto_unbox = TRUE),
     jsonlite::toJSON(text, auto_unbox = TRUE),
     js_synlig_villkor("els[i]", synlig),
+    klass_villkor,
+    as.integer(nr),
     js_klicka_el("els[i]")
   )
 

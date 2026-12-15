@@ -14,7 +14,9 @@ klicka_via_text(
   timeout_finns = 10,
   dom_stabil_tid = 0.3,
   iframe = NULL,
-  synlig = FALSE
+  synlig = FALSE,
+  klass_innehaller = NULL,
+  nr = 1
 )
 }
 \arguments{
@@ -56,6 +58,22 @@ första textmatchen oavsett synlighet. Löser t.ex. att en sida har
 TVÅ knappar/element med exakt samma text, där den första i
 dokumentordning råkar vara dold. Default FALSE (oförändrat
 beteende).}
+
+\item{klass_innehaller}{Valfri delsträng (skiftlägeskänslig) som
+elementets \code{className} måste INNEHÅLLA för att räknas som en träff.
+Löser t.ex. att en sida har två knappar med EXAKT samma text men
+olika variant (en primär och en sekundär "Ladda ner tabell"-knapp),
+där bara klassen skiljer (\code{digi-button--variation-primary} vs.
+\code{-secondary}): \code{klass_innehaller = "variation-primary"}. OBS: det
+är en delsträngsmatchning mot HELA \code{className}-strängen, inte en
+exakt klasstoken (jämför \code{klicka_via_klass_och_text()}, som kräver
+en exakt klass) - nödvändigt eftersom variant-token ofta bara är en
+DEL av ett sammansatt klassnamn. Default NULL: ingen klassfiltrering
+(oförändrat beteende).}
+
+\item{nr}{Vilken träff (1-indexerad, efter ev. \code{synlig}-/
+\code{klass_innehaller}-filtrering) som ska klickas, om flera matchar.
+Default 1 (den första, oförändrat beteende).}
 }
 \value{
 Inget (osynligt TRUE). Kastar fel om ingen match hittas.
@@ -85,5 +103,6 @@ ingenting, eftersom klickhanteraren sitter på själva länken. Ange
 \examples{
 \dontrun{
 klicka_via_text(skrap, "Alla kommuner")
+klicka_via_text(skrap, "Ladda ner tabell", synlig = TRUE, klass_innehaller = "variation-primary")
 }
 }
