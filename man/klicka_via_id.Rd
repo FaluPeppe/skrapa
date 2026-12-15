@@ -12,7 +12,8 @@ klicka_via_id(
   timeout = 30,
   timeout_finns = 10,
   dom_stabil_tid = 0.3,
-  iframe = NULL
+  iframe = NULL,
+  synlig = FALSE
 )
 }
 \arguments{
@@ -38,6 +39,13 @@ dokumentationen där.}
 \item{iframe}{Valfri CSS-selektor (eller vektor för nästlade iframes)
 till en iframe elementet ligger i. NULL (default) söker i
 huvuddokumentet.}
+
+\item{synlig}{Om TRUE: finns flera element som matchar \code{css} (t.ex. en
+dold mobil-/skrivbordskopia av samma kontroll), klicka på den
+FÖRSTA som faktiskt är synlig istället för alltid den första i
+dokumentordning - se \code{js_synlig_villkor()} för vad "synlig" betyder
+här. Default FALSE (oförändrat beteende: första träffen oavsett
+synlighet).}
 }
 \value{
 Inget (osynligt TRUE). Kastar fel om inget element hittas.

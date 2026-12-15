@@ -13,7 +13,8 @@ klicka_via_text(
   timeout = 30,
   timeout_finns = 10,
   dom_stabil_tid = 0.3,
-  iframe = NULL
+  iframe = NULL,
+  synlig = FALSE
 )
 }
 \arguments{
@@ -48,6 +49,13 @@ uppdaterande innehåll som annars aldrig blir "stabilt".}
 \item{iframe}{Valfri CSS-selektor (eller vektor för nästlade iframes)
 till en iframe elementet ligger i. NULL (default) söker i
 huvuddokumentet.}
+
+\item{synlig}{Om TRUE: hoppa över en träff som INTE är synlig (se
+\code{js_synlig_villkor()}) och fortsätt till nästa - annars klickas den
+första textmatchen oavsett synlighet. Löser t.ex. att en sida har
+TVÅ knappar/element med exakt samma text, där den första i
+dokumentordning råkar vara dold. Default FALSE (oförändrat
+beteende).}
 }
 \value{
 Inget (osynligt TRUE). Kastar fel om ingen match hittas.

@@ -4,7 +4,15 @@
 \alias{textruta_inmatning}
 \title{Fyll i text i en textruta, direkt via JavaScript}
 \usage{
-textruta_inmatning(skrap, css, text, rensa = TRUE, iframe = NULL, timeout_finns = 10)
+textruta_inmatning(
+  skrap,
+  css,
+  text,
+  rensa = TRUE,
+  iframe = NULL,
+  timeout_finns = 10,
+  synlig = FALSE
+)
 }
 \arguments{
 \item{skrap}{Ett objekt skapat av starta_skrapsession().}
@@ -23,6 +31,12 @@ det som redan står i fältet.}
 dyker upp i DOM:en innan funktionen ger upp (t.ex. om den renderas in
 asynkront efter ett föregående klick). Sätt till 0 för att slå av
 väntan helt och misslyckas direkt.}
+
+\item{synlig}{Om TRUE: finns flera fält som matchar \code{css} (t.ex. en
+dold mobil-/skrivbordskopia), skriv i det FÖRSTA som faktiskt är
+synligt istället för alltid det första i dokumentordning - se
+\code{js_synlig_villkor()}. Gäller både väntan (\code{timeout_finns}) och
+själva ifyllnaden. Default FALSE (oförändrat beteende).}
 }
 \value{
 Inget (osynligt TRUE). Kastar fel om inget element hittas.

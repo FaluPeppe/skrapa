@@ -4,7 +4,7 @@
 \alias{hamta_attribut}
 \title{Hämta ett attributvärde från ett element, direkt via JavaScript}
 \usage{
-hamta_attribut(skrap, css, attribut, iframe = NULL)
+hamta_attribut(skrap, css, attribut, iframe = NULL, synlig = FALSE)
 }
 \arguments{
 \item{skrap}{Ett objekt skapat av starta_skrapsession().}
@@ -14,6 +14,12 @@ hamta_attribut(skrap, css, attribut, iframe = NULL)
 \item{attribut}{Namnet på attributet att läsa, t.ex. "href".}
 
 \item{iframe}{Valfri CSS-selektor till ett iframe elementet ligger i.}
+
+\item{synlig}{Om TRUE: finns flera element som matchar \code{css} (t.ex.
+en dold mobil-/skrivbordskopia), läs attributet från det FÖRSTA som
+faktiskt är synligt istället för alltid det första i
+dokumentordning - se \code{js_synlig_villkor()}. Default FALSE
+(oförändrat beteende).}
 }
 \value{
 Attributets värde som en textsträng, eller NA_character_ om

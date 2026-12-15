@@ -4,7 +4,7 @@
 \alias{valj_option_utan_event}
 \title{Markera ett alternativ i en select-lista UTAN att trigga change-eventet}
 \usage{
-valj_option_utan_event(skrap, css, value, iframe = NULL)
+valj_option_utan_event(skrap, css, value, iframe = NULL, synlig = FALSE)
 }
 \arguments{
 \item{skrap}{Ett objekt skapat av starta_skrapsession().}
@@ -17,6 +17,11 @@ markera. Ersätter eventuell befintlig markering.}
 \item{iframe}{Valfri CSS-selektor (eller vektor för nästlade iframes)
 till en iframe select-elementet ligger i. NULL (default) söker i
 huvuddokumentet.}
+
+\item{synlig}{Om TRUE: finns flera \verb{<select>} som matchar \code{css} (t.ex.
+en dold mobil-/skrivbordskopia), markera i den FÖRSTA som faktiskt
+är synlig istället för alltid den första i dokumentordning - se
+\code{js_synlig_villkor()}. Default FALSE (oförändrat beteende).}
 }
 \value{
 Inget (osynligt TRUE). Kastar fel om elementet eller något av
