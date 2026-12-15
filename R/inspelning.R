@@ -55,6 +55,74 @@ stang_extra_flikar <- function(skrap) {
   invisible(TRUE)
 }
 
+# --- 0b. Instabilitetsklassificerare för id:n/klasser ----------------------
+
+#' Standardmönster för instabila (ramverksgenererade) id:n och klasser (internt)
+#'
+#' Många komponentbibliotek/ramverk genererar id:n och klasser som ÄR
+#' unika på sidan vid ett givet tillfälle - och därför klarar sig förbi
+#' paketets egna unikhetskontroller (`idAntal()` m.fl. i
+#' `injicera_inspelning()`s JS) - men som INTE är stabila mellan
+#' sidladdningar, eftersom de innehåller ett löpnummer/en hash som byts
+#' ut varje gång sidan byggs om. Upptäckt i praktiken mot flera olika
+#' sidor under den här konversationen: Qlik-baserade löpnummer-id:n
+#' (`dvp_clickaction_links_14`, som blev `_15`/`_30` vid senare
+#' laddningar), SiteVisions `svid<hash>_<hash>`, och Arbetsförmedlingens
+#' Digi-designsystem (`digi-form-select-tsg38`, som blev `hk4hd`/`5byom`
+#' vid senare laddningar). Ett id/en klass som matchar något av de här
+#' mönstren används därför ALDRIG som egen kandidat (se
+#' `ar_instabil_identifierare()`) - varken i `generera_rad()` (R) eller i
+#' `sokvag()`s ankarklättring (den injicerade JS:en, som får EXAKT samma
+#' mönsterlista genom att den serialiseras till JSON och klistras in i
+#' mallen i `injicera_inspelning()` - JS- och R-sidan kan då aldrig hamna
+#' i otakt med varandra).
+#'
+#' Listan är en "best effort" - den kan aldrig bli uttömmande, eftersom
+#' nya ramverk/namngivningsmönster ständigt tillkommer. Lägg till fler
+#' mönster via `extra_monster` i `ar_instabil_identifierare()` om en viss
+#' sida behöver det, snarare än att anta att listan nedan täcker allt.
+#'
+#' @return En namngiven teckenvektor med reguljära uttryck (PCRE/ECMAScript-
+#'   kompatibla - samma mönster används rakt av i JS, se ovan).
+#' @keywords internal
+instabila_monster <- function() {
+  c(
+    digi             = "^digi-[a-z-]+-[a-z0-9]{4,6}$",
+    sitevision       = "^svid\\d+_",
+    angular_kapsling  = "^ng-tns-c\\d+-\\d+$",
+    angular_tillstand = "^ng-(star-inserted|untouched|touched|pristine|dirty|valid|invalid|pending)$",
+    stencil          = "^sc-[a-z][a-z0-9-]*-[a-z0-9]{6,8}(-s)?$",
+    react_useid      = "^:r[0-9a-z]+:$",
+    material         = "^mat-[a-z-]+-\\d+$",
+    ember            = "^ember\\d+$",
+    uuid             = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(-\\d+)?$",
+    svelte           = "^svelte-[a-z0-9]+$"
+  )
+}
+
+#' Avgör om ett id eller en CSS-klass sannolikt är genererad/instabil (internt)
+#'
+#' Se `instabila_monster()` för bakgrund och exempel. OBS: tar EN
+#' identifierare i taget - ett `class="a b c"`-attributs flera klasser
+#' måste delas upp (t.ex. `strsplit(klass, "\\s+")`) innan varje del
+#' prövas för sig, annars matchar inget av de ankrade mönstren
+#' (`^...$`) den sammansatta strängen.
+#'
+#' @param x En teckenvektor med id:n/klassnamn att pröva.
+#' @param extra_monster Valfria ytterligare reguljära uttryck (teckenvektor,
+#'   PCRE) utöver standardlistan i `instabila_monster()` - t.ex. för ett
+#'   ramverk eller en namngivningskonvention som inte redan täcks.
+#'   Läggs TILL standardlistan, ersätter den inte.
+#' @return En logisk vektor, samma längd som `x`.
+#' @keywords internal
+ar_instabil_identifierare <- function(x, extra_monster = NULL) {
+  monster <- c(instabila_monster(), extra_monster)
+  vapply(x, function(v) {
+    if (is.na(v) || !nzchar(v)) return(FALSE)
+    any(vapply(monster, function(m) grepl(m, v, perl = TRUE), logical(1)))
+  }, logical(1))
+}
+
 # --- 1. Injicera inspelnings-JS --------------------------------------------
 
 #' Starta inspelning av klick och formulärändringar på aktuell sida
@@ -101,6 +169,22 @@ injicera_inspelning <- function(skrap) {
       var LAGERNYCKEL = '__skrap_inspelning__';
       var iframeSel = %IFRAME_SEL%;
 
+      // Avgör om ett id eller en klass sannolikt ar genererat av ett
+      // ramverk/komponentbibliotek (Angular/Digi, React, Stencil, Ember,
+      // SiteVision m.fl.) och därför INTE pålitligt stabilt mellan
+      // sidladdningar, även om det rakar vara UNIKT just nu (se
+      // ar_instabil_identifierare()/instabila_monster() i R-koden - samma
+      // monsterlista anvands har, injicerad som JSON, sa JS- och R-sidan
+      // aldrig kan hamna i otakt med varandra).
+      function arInstabilIdentifierare(v) {
+        if (!v) return false;
+        var monster = %INSTABIL_MONSTER%;
+        for (var i = 0; i < monster.length; i++) {
+          if (new RegExp(monster[i]).test(v)) return true;
+        }
+        return false;
+      }
+
       // Skriver till sessionStorage istället för en vanlig JS-variabel -
       // en JS-variabel (t.ex. window.top.NAGOT) lever bara så länge sidans
       // JS-kontext gör, och en riktig navigering (klick på en meny/länk,
@@ -142,14 +226,18 @@ injicera_inspelning <- function(skrap) {
       // förälder prövas istället. Utan den kontrollen skulle DOM-sökvägen
       // - sista utvägen när inget annat går att lita på - kunna ärva
       // EXAKT samma falska trygghet som id-kandidaten redan sorterats bort
-      // för (se generera_rad()), och bli lika missvisande.
+      // för (se generera_rad()), och bli lika missvisande. Samma sak för
+      // arInstabilIdentifierare() - ett id kan mycket väl vara unikt vid
+      // inspelningstillfället (t.ex. 'digi-form-select-tsg38') och ändå
+      // bytas ut vid nästa sidladdning, så ett sådant ankare klättras
+      // förbi precis som ett icke-unikt.
       function sokvag(el) {
         if (!el || el.nodeType !== 1) return '';
         var kandidater = [];
         var delar = [];
         var cur = el;
         while (cur && cur.nodeType === 1 && cur !== document.body) {
-          if (cur.id && idAntal(cur.id) <= 1) {
+          if (cur.id && idAntal(cur.id) <= 1 && !arInstabilIdentifierare(cur.id)) {
             kandidater.push(
               '#' + CSS.escape(cur.id) + (delar.length ? ' > ' + delar.join(' > ') : '')
             );
@@ -426,7 +514,19 @@ injicera_inspelning <- function(skrap) {
       return true;
     })();
   "
-  
+
+  # Ersätter %INSTABIL_MONSTER% EN gång här (till skillnad från
+  # %IFRAME_SEL%, som ersätts separat per dokument/iframe nedan) - samma
+  # mönsterlista gäller oavsett vilket dokument lyssnaren injiceras i, så
+  # den behöver bara räknas ut en gång innan mall_json fångar resten av
+  # mallen (inklusive det ännu oersatta %IFRAME_SEL%) för iframe-fallet.
+  mall <- sub(
+    "%INSTABIL_MONSTER%",
+    jsonlite::toJSON(unname(instabila_monster()), auto_unbox = FALSE),
+    mall,
+    fixed = TRUE
+  )
+
   # 1. Injicera i huvuddokumentet (ingen iframe -> null)
   js_huvud <- sub("%IFRAME_SEL%", "null", mall, fixed = TRUE)
   kor_js(skrap, js_huvud)
@@ -618,10 +718,17 @@ kryssruta_kommentar <- function() {
 #' @return En textrad med R-kod, eller NA om händelsen ska hoppas över.
 #' @export
 generera_rad <- function(rad) {
+  # Filtrerar bort INTE BARA Svelte-typ "scoped"-klasser (som förut), utan
+  # alla klasstoken som matchar instabila_monster() - t.ex. Angulars
+  # ng-tns-c<N>-<M>-kapsling eller Stencils sc-<komponent>-<hash>. En
+  # sida kan mycket väl ha FLERA sådana instabila klasser på samma
+  # element (t.ex. både en Angular-kapslingsklass och en egen,
+  # meningsfull klass) - bara de instabila tas bort, så en kvarvarande
+  # stabil klass fortfarande kan användas som kandidat.
   stad_klass <- function(klass) {
     if (is.na(klass) || !nzchar(klass)) return(NA_character_)
     delar <- strsplit(klass, "\\s+")[[1]]
-    delar <- delar[!grepl("^svelte-[a-z0-9]+$", delar)]
+    delar <- delar[!ar_instabil_identifierare(delar)]
     if (length(delar) == 0) return(NA_character_)
     paste(delar, collapse = " ")
   }
@@ -727,7 +834,12 @@ generera_rad <- function(rad) {
     # ett delat id dar forsta traffen redan var ikryssad, sa klicket
     # paverkade fel kryssruta). id anvands darfor bara som egen kandidat
     # nar id_antal faktiskt bekraftar att det ar unikt (eller ar okant,
-    # for bakatkompatibilitet med handelser som saknar kolumnen helt).
+    # for bakatkompatibilitet med handelser som saknar kolumnen helt) OCH
+    # id:t inte matchar nagot av monstren i instabila_monster() - ett
+    # ramverksgenererat id (t.ex. Digi-designsystemets
+    # "digi-form-select-tsg38") kan mycket val vara UNIKT just vid
+    # inspelningstillfallet, men andras anda vid nasta sidladdning, sa
+    # den unikheten racker inte ensam for att lita pa det.
     #
     # Finns det BARA en kandidat genereras en enkel, fristaende rad som
     # innan. Finns det FLERA genereras istallet en klicka_robust()-rad som
@@ -735,7 +847,8 @@ generera_rad <- function(rad) {
     # hur man senare trimmar bort de kandidater som visar sig onodiga.
     kandidater <- list()
     if (!is.na(rad$id) && nzchar(rad$id) &&
-        (is.null(rad$id_antal) || is.na(rad$id_antal) || rad$id_antal <= 1)) {
+        (is.null(rad$id_antal) || is.na(rad$id_antal) || rad$id_antal <= 1) &&
+        !ar_instabil_identifierare(rad$id)) {
       kandidater[[length(kandidater) + 1]] <- list(typ = "css", css = paste0("#", rad$id))
     }
     if (!is.na(rad$aria_label) && nzchar(rad$aria_label) &&
@@ -796,14 +909,19 @@ generera_rad <- function(rad) {
   # session" mot vissa sidor - valj_i_lista()/textruta_inmatning() är
   # redan vägen paketets egna funktioner går, och undviker problemet helt.
   if (rad$hantelse == "change" && rad$tag == "select") {
-    css <- if (!is.na(rad$id) && nzchar(rad$id)) sprintf("#%s", rad$id) else forsta_sokvag(rad$sokvag)
+    # Ett id som matchar instabila_monster() (t.ex. Digi-designsystemets
+    # "digi-form-select-tsg38") behandlas som om elementet saknade id
+    # helt - annars skulle valj_i_lista() fa ett id som garanterat slutar
+    # peka fel redan vid nasta sidladdning.
+    id_anvandbart <- !is.na(rad$id) && nzchar(rad$id) && !ar_instabil_identifierare(rad$id)
+    css <- if (id_anvandbart) sprintf("#%s", rad$id) else forsta_sokvag(rad$sokvag)
     if (is.na(css) || !nzchar(css)) {
       return(sprintf(
         '# OBS: select utan id/sökväg - komplettera CSS-selektor manuellt. Valt: "%s"',
         rad$vald_text
       ))
     }
-    varning <- if (is.na(rad$id) || !nzchar(rad$id)) {
+    varning <- if (!id_anvandbart) {
       "  # OBS: sökväg via DOM-position - bräckligt, verifiera"
     } else ""
     return(sprintf(
@@ -828,14 +946,17 @@ generera_rad <- function(rad) {
   }
 
   if (rad$hantelse == "change") {
-    css <- if (!is.na(rad$id) && nzchar(rad$id)) sprintf("#%s", rad$id) else forsta_sokvag(rad$sokvag)
+    # Se motsvarande kommentar i select-grenen ovan - ett instabilt id
+    # behandlas som om det saknades helt.
+    id_anvandbart <- !is.na(rad$id) && nzchar(rad$id) && !ar_instabil_identifierare(rad$id)
+    css <- if (id_anvandbart) sprintf("#%s", rad$id) else forsta_sokvag(rad$sokvag)
     if (is.na(css) || !nzchar(css)) {
       return(sprintf(
         '# OBS: inmatningsfält utan id/sökväg - komplettera CSS-selektor manuellt. Värde: "%s"',
         rad$varde
       ))
     }
-    varning <- if (is.na(rad$id) || !nzchar(rad$id)) {
+    varning <- if (!id_anvandbart) {
       "  # OBS: sökväg via DOM-position - bräckligt, verifiera"
     } else ""
     return(sprintf(

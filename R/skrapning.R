@@ -534,6 +534,77 @@ js_klicka_el <- function(el_uttryck) {
   )
 }
 
+#' Bygg ett extra JS-villkor som kräver att ett element är synligt (internt)
+#'
+#' Används för att utöka en redan befintlig matchningskontroll (t.ex. en
+#' textjämförelse i en `querySelectorAll()`-loop) med ett krav på
+#' synlighet, utan att ändra strukturen i JS-koden runt omkring - bara
+#' klistra in returvärdet direkt efter det befintliga villkoret.
+#'
+#' "Synlig" definieras enkelt (inte perfekt) som `getClientRects().length
+#' > 0` (utesluter `display: none` och element som av andra skäl inte
+#' renderas alls) OCH att `getComputedStyle().visibility` inte är
+#' `'hidden'` (`visibility: hidden` ger annars fortfarande icke-tomma
+#' client rects, till skillnad från `display: none`). Medvetet INTE
+#' `offsetParent !== null` - det blir `null` även för `position: fixed`-
+#' element som FAKTISKT syns, vilket skulle göra testet opålitligt just
+#' för den sortens element. Testet är ändå inte heltäckande (t.ex.
+#' `opacity: 0`, eller en förälder med `overflow: hidden` som klipper
+#' bort elementet helt, räknas fortfarande som "synligt") - men räcker i
+#' praktiken för det vanligaste fallet: en sida som har en DOLD mobil-
+#' eller skrivbordskopia av samma innehåll i DOM:en samtidigt, och
+#' växlar vilken som visas med CSS.
+#'
+#' @param el_uttryck JS-uttryck som pekar på elementet, t.ex. `"el"` eller
+#'   `"els[i]"`. Utvärderas två gånger - ska vara billigt och
+#'   sidoeffektfritt.
+#' @param synlig Om FALSE (default) returneras en tom sträng (inget
+#'   extra villkor alls - oförändrat beteende för anropare som inte
+#'   bett om synlighetsfiltrering).
+#' @return En textsträng att klistra in direkt efter ett befintligt
+#'   JS-booleskt uttryck - antingen tom, eller på formen
+#'   `" && (...)"`.
+#' @keywords internal
+js_synlig_villkor <- function(el_uttryck, synlig = FALSE) {
+  if (!isTRUE(synlig)) return("")
+  sprintf(
+    " && %s.getClientRects().length > 0 && getComputedStyle(%s).visibility !== 'hidden'",
+    el_uttryck, el_uttryck
+  )
+}
+
+#' Bygg ett JS-uttryck som hittar ETT element, ev. bara bland synliga träffar (internt)
+#'
+#' Default (`synlig = FALSE`) ger exakt samma uttryck som ett bart
+#' `dok_uttryck.querySelector(css_json)` - oförändrat beteende. Med
+#' `synlig = TRUE` sökes istället bland ALLA träffar efter den FÖRSTA (i
+#' dokumentordning) som är synlig enligt samma definition som
+#' `js_synlig_villkor()`. Löser t.ex. att en sida har TVÅ kopior av
+#' samma dialog/kontroll i DOM:en (en dold mobil-/skrivbordsvariant) där
+#' ett bart `querySelector()` kan träffa den DOLDA kopian helt tyst -
+#' anropet "lyckas" (inget fel kastas), men gör ingenting på riktigt.
+#'
+#' @param dok_uttryck JS-uttryck för dokumentet att söka i, t.ex. `"dok"`
+#'   (se `bygg_dokument_js()`).
+#' @param css_json En redan JSON-kodad CSS-selektor
+#'   (`jsonlite::toJSON(css, auto_unbox = TRUE)`).
+#' @param synlig Se ovan. Default FALSE.
+#' @return Ett JS-UTTRYCK (inte en fristående sats, och utan avslutande
+#'   semikolon) som evalueras till elementet, eller `null`/`undefined` om
+#'   inget (synligt) hittades.
+#' @keywords internal
+js_hitta_element <- function(dok_uttryck, css_json, synlig = FALSE) {
+  if (!isTRUE(synlig)) {
+    return(sprintf("%s.querySelector(%s)", dok_uttryck, css_json))
+  }
+  sprintf(
+    "[...%s.querySelectorAll(%s)].find(function(e) {
+       return e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+     })",
+    dok_uttryck, css_json
+  )
+}
+
 #' Bygg JavaScript som pekar in i en (eventuellt nästlad) iframe
 #'
 #' Genererar en JS-kodsnutt som sätter variabeln `dok` till huvudsidans
@@ -909,6 +980,12 @@ vanta_pa_klicktraff <- function(skrap, js, timeout_finns, intervall = 0.2) {
 #' @param iframe Valfri CSS-selektor (eller vektor för nästlade iframes)
 #'   till en iframe elementet ligger i. NULL (default) söker i
 #'   huvuddokumentet.
+#' @param synlig Om TRUE: hoppa över en träff som INTE är synlig (se
+#'   `js_synlig_villkor()`) och fortsätt till nästa - annars klickas den
+#'   första textmatchen oavsett synlighet. Löser t.ex. att en sida har
+#'   TVÅ knappar/element med exakt samma text, där den första i
+#'   dokumentordning råkar vara dold. Default FALSE (oförändrat
+#'   beteende).
 #'
 #' @return Inget (osynligt TRUE). Kastar fel om ingen match hittas.
 #'
@@ -919,7 +996,8 @@ vanta_pa_klicktraff <- function(skrap, js, timeout_finns, intervall = 0.2) {
 #' @export
 klicka_via_text <- function(skrap, text, selector = "a, button, input[type=button], input[type=submit], label",
                             vanta = TRUE, grace = 0.3, timeout = 30,
-                            timeout_finns = 10, dom_stabil_tid = 0.3, iframe = NULL) {
+                            timeout_finns = 10, dom_stabil_tid = 0.3, iframe = NULL,
+                            synlig = FALSE) {
   if (!inherits(skrap, "skrapsession")) {
     stop("Objektet ar inte skapat av starta_skrapsession().")
   }
@@ -930,7 +1008,7 @@ klicka_via_text <- function(skrap, text, selector = "a, button, input[type=butto
        %s
        var els = dok.querySelectorAll(%s);
        for (var i = 0; i < els.length; i++) {
-         if (els[i].textContent.trim() === %s) {
+         if (els[i].textContent.trim() === %s%s) {
            window.__skrapKlickMarkering = true;
            %s;
            return true;
@@ -941,6 +1019,7 @@ klicka_via_text <- function(skrap, text, selector = "a, button, input[type=butto
     bygg_dokument_js(iframe),
     jsonlite::toJSON(selector, auto_unbox = TRUE),
     jsonlite::toJSON(text, auto_unbox = TRUE),
+    js_synlig_villkor("els[i]", synlig),
     js_klicka_el("els[i]")
   )
 
@@ -1066,6 +1145,10 @@ klicka_via_klass_och_text <- function(skrap, klass, text, tag = "div",
 #' @param iframe Valfri CSS-selektor (eller vektor för nästlade iframes)
 #'   till en iframe select-elementet ligger i. NULL (default) söker i
 #'   huvuddokumentet.
+#' @param synlig Om TRUE: finns flera `<select>` som matchar `css` (t.ex.
+#'   en dold mobil-/skrivbordskopia), läs options från den FÖRSTA som
+#'   faktiskt är synlig istället för alltid den första i dokumentordning
+#'   - se `js_synlig_villkor()`. Default FALSE (oförändrat beteende).
 #'
 #' @return En data.frame med kolumnerna `value` och `text`, en rad per
 #'   `<option>`.
@@ -1075,21 +1158,21 @@ klicka_via_klass_och_text <- function(skrap, klass, text, tag = "div",
 #' hamta_select_options(skrap, "#AR")
 #' }
 #' @export
-hamta_select_options <- function(skrap, css, iframe = NULL) {
+hamta_select_options <- function(skrap, css, iframe = NULL, synlig = FALSE) {
   if (!inherits(skrap, "skrapsession")) {
     stop("Objektet ar inte skapat av starta_skrapsession().")
   }
   rlang::check_installed("jsonlite")
-  
+
   js <- sprintf(
     "(function(){
        %s
-       var sel = dok.querySelector(%s);
+       var sel = %s;
        if (!sel) return 'ELEMENT_SAKNAS';
        return JSON.stringify([...sel.options].map(o => ({value: o.value, text: o.text.trim()})));
      })()",
     bygg_dokument_js(iframe),
-    jsonlite::toJSON(css, auto_unbox = TRUE)
+    js_hitta_element("dok", jsonlite::toJSON(css, auto_unbox = TRUE), synlig)
   )
   
   resultat <- kor_js(skrap, js)
@@ -1141,11 +1224,18 @@ hamta_select_options <- function(skrap, css, iframe = NULL) {
 #' @param iframe Valfri CSS-selektor (eller vektor för nästlade iframes)
 #'   till en iframe elementet ligger i. NULL (default) söker i
 #'   huvuddokumentet.
+#' @param synlig Om TRUE: finns flera element som matchar `css` (t.ex. en
+#'   dold mobil-/skrivbordskopia av samma kontroll), klicka på den
+#'   FÖRSTA som faktiskt är synlig istället för alltid den första i
+#'   dokumentordning - se `js_synlig_villkor()` för vad "synlig" betyder
+#'   här. Default FALSE (oförändrat beteende: första träffen oavsett
+#'   synlighet).
 #'
 #' @return Inget (osynligt TRUE). Kastar fel om inget element hittas.
 #' @export
 klicka_via_id <- function(skrap, css, vanta = TRUE, grace = 0.3, timeout = 30,
-                          timeout_finns = 10, dom_stabil_tid = 0.3, iframe = NULL) {
+                          timeout_finns = 10, dom_stabil_tid = 0.3, iframe = NULL,
+                          synlig = FALSE) {
   if (!inherits(skrap, "skrapsession")) {
     stop("Objektet ar inte skapat av starta_skrapsession().")
   }
@@ -1156,14 +1246,14 @@ klicka_via_id <- function(skrap, css, vanta = TRUE, grace = 0.3, timeout = 30,
   js <- sprintf(
     "(function(){
        %s
-       var el = dok.querySelector(%s);
+       var el = %s;
        if (!el) return false;
        window.__skrapKlickMarkering = true;
        %s;
        return true;
      })()",
     bygg_dokument_js(iframe),
-    jsonlite::toJSON(css, auto_unbox = TRUE),
+    js_hitta_element("dok", jsonlite::toJSON(css, auto_unbox = TRUE), synlig),
     js_klicka_el("el")
   )
 
@@ -1446,20 +1536,24 @@ vanta_pa_js <- function(skrap, villkor, timeout = 30, intervall = 0.25) {
 #' @param iframe Valfri CSS-selektor (eller vektor för nästlade iframes)
 #'   till en iframe select-elementet ligger i. NULL (default) söker i
 #'   huvuddokumentet.
+#' @param synlig Om TRUE: finns flera `<select>` som matchar `css` (t.ex.
+#'   en dold mobil-/skrivbordskopia), markera i den FÖRSTA som faktiskt
+#'   är synlig istället för alltid den första i dokumentordning - se
+#'   `js_synlig_villkor()`. Default FALSE (oförändrat beteende).
 #'
 #' @return Inget (osynligt TRUE). Kastar fel om elementet eller något av
 #'   värdena inte hittas.
 #' @export
-valj_option_utan_event <- function(skrap, css, value, iframe = NULL) {
+valj_option_utan_event <- function(skrap, css, value, iframe = NULL, synlig = FALSE) {
   if (!inherits(skrap, "skrapsession")) {
     stop("Objektet ar inte skapat av starta_skrapsession().")
   }
   rlang::check_installed("jsonlite")
-  
+
   js <- sprintf(
     "(function(){
        %s
-       var sel = dok.querySelector(%s);
+       var sel = %s;
        if (!sel) return 'ELEMENT_SAKNAS';
        var varden = %s;
        var saknade = [];
@@ -1473,7 +1567,7 @@ valj_option_utan_event <- function(skrap, css, value, iframe = NULL) {
        return saknade.length ? 'SAKNAS:' + saknade.join(',') : 'OK';
      })()",
     bygg_dokument_js(iframe),
-    jsonlite::toJSON(css, auto_unbox = TRUE),
+    js_hitta_element("dok", jsonlite::toJSON(css, auto_unbox = TRUE), synlig),
     jsonlite::toJSON(as.character(value))
   )
   
@@ -1509,6 +1603,11 @@ valj_option_utan_event <- function(skrap, css, value, iframe = NULL) {
 #'   dyker upp i DOM:en innan funktionen ger upp (t.ex. om den renderas in
 #'   asynkront efter ett föregående klick). Sätt till 0 för att slå av
 #'   väntan helt och misslyckas direkt.
+#' @param synlig Om TRUE: finns flera `<select>` som matchar `css` (t.ex.
+#'   en dold mobil-/skrivbordskopia), sätt värdet i den FÖRSTA som
+#'   faktiskt är synlig istället för alltid den första i dokumentordning
+#'   - se `js_synlig_villkor()`. Gäller både väntan (`timeout_finns`) och
+#'   själva valet. Default FALSE (oförändrat beteende).
 #'
 #' @return Inget (osynligt TRUE). Kastar fel om ingen match hittas.
 #'
@@ -1517,7 +1616,8 @@ valj_option_utan_event <- function(skrap, css, value, iframe = NULL) {
 #' valj_i_lista(skrap, "select[name='categories']", "19.4665efe718412b3921e1d45")
 #' }
 #' @export
-valj_i_lista <- function(skrap, css, value, iframe = NULL, timeout_finns = 10) {
+valj_i_lista <- function(skrap, css, value, iframe = NULL, timeout_finns = 10,
+                         synlig = FALSE) {
   if (!inherits(skrap, "skrapsession")) {
     stop("Objektet ar inte skapat av starta_skrapsession().")
   }
@@ -1525,8 +1625,9 @@ valj_i_lista <- function(skrap, css, value, iframe = NULL, timeout_finns = 10) {
 
   if (timeout_finns > 0) {
     finns_js <- sprintf(
-      "(function(){ %s return !!dok.querySelector(%s); })()",
-      bygg_dokument_js(iframe), jsonlite::toJSON(css, auto_unbox = TRUE)
+      "(function(){ %s return !!(%s); })()",
+      bygg_dokument_js(iframe),
+      js_hitta_element("dok", jsonlite::toJSON(css, auto_unbox = TRUE), synlig)
     )
     vanta_kor_js(skrap, finns_js, timeout = timeout_finns)
   }
@@ -1534,7 +1635,7 @@ valj_i_lista <- function(skrap, css, value, iframe = NULL, timeout_finns = 10) {
   js <- sprintf(
     "(function(){
        %s
-       var sel = dok.querySelector(%s);
+       var sel = %s;
        if (!sel) return false;
        sel.value = %s;
        sel.dispatchEvent(new Event('change', { bubbles: true }));
@@ -1542,7 +1643,7 @@ valj_i_lista <- function(skrap, css, value, iframe = NULL, timeout_finns = 10) {
        return true;
      })()",
     bygg_dokument_js(iframe),
-    jsonlite::toJSON(css, auto_unbox = TRUE),
+    js_hitta_element("dok", jsonlite::toJSON(css, auto_unbox = TRUE), synlig),
     jsonlite::toJSON(value, auto_unbox = TRUE)
   )
   
@@ -1579,6 +1680,11 @@ valj_i_lista <- function(skrap, css, value, iframe = NULL, timeout_finns = 10) {
 #'   dyker upp i DOM:en innan funktionen ger upp (t.ex. om den renderas in
 #'   asynkront efter ett föregående klick). Sätt till 0 för att slå av
 #'   väntan helt och misslyckas direkt.
+#' @param synlig Om TRUE: finns flera fält som matchar `css` (t.ex. en
+#'   dold mobil-/skrivbordskopia), skriv i det FÖRSTA som faktiskt är
+#'   synligt istället för alltid det första i dokumentordning - se
+#'   `js_synlig_villkor()`. Gäller både väntan (`timeout_finns`) och
+#'   själva ifyllnaden. Default FALSE (oförändrat beteende).
 #'
 #' @return Inget (osynligt TRUE). Kastar fel om inget element hittas.
 #'
@@ -1589,7 +1695,7 @@ valj_i_lista <- function(skrap, css, value, iframe = NULL, timeout_finns = 10) {
 #' }
 #' @export
 textruta_inmatning <- function(skrap, css, text, rensa = TRUE, iframe = NULL,
-                               timeout_finns = 10) {
+                               timeout_finns = 10, synlig = FALSE) {
   if (!inherits(skrap, "skrapsession")) {
     stop("Objektet ar inte skapat av starta_skrapsession().")
   }
@@ -1597,8 +1703,9 @@ textruta_inmatning <- function(skrap, css, text, rensa = TRUE, iframe = NULL,
 
   if (timeout_finns > 0) {
     finns_js <- sprintf(
-      "(function(){ %s return !!dok.querySelector(%s); })()",
-      bygg_dokument_js(iframe), jsonlite::toJSON(css, auto_unbox = TRUE)
+      "(function(){ %s return !!(%s); })()",
+      bygg_dokument_js(iframe),
+      js_hitta_element("dok", jsonlite::toJSON(css, auto_unbox = TRUE), synlig)
     )
     vanta_kor_js(skrap, finns_js, timeout = timeout_finns)
   }
@@ -1606,7 +1713,7 @@ textruta_inmatning <- function(skrap, css, text, rensa = TRUE, iframe = NULL,
   js <- sprintf(
     "(function(){
        %s
-       var el = dok.querySelector(%s);
+       var el = %s;
        if (!el) return 'ELEMENT_SAKNAS';
        el.value = %s ? %s : (el.value || '') + %s;
        el.dispatchEvent(new Event('input', {bubbles: true}));
@@ -1614,7 +1721,7 @@ textruta_inmatning <- function(skrap, css, text, rensa = TRUE, iframe = NULL,
        return 'OK';
      })()",
     bygg_dokument_js(iframe),
-    jsonlite::toJSON(css, auto_unbox = TRUE),
+    js_hitta_element("dok", jsonlite::toJSON(css, auto_unbox = TRUE), synlig),
     if (isTRUE(rensa)) "true" else "false",
     jsonlite::toJSON(as.character(text), auto_unbox = TRUE),
     jsonlite::toJSON(as.character(text), auto_unbox = TRUE)
@@ -1887,6 +1994,11 @@ hamta_select_varden <- function(skrap, css, iframe = NULL) {
 #' @param css CSS-selektor för elementet.
 #' @param attribut Namnet på attributet att läsa, t.ex. "href".
 #' @param iframe Valfri CSS-selektor till ett iframe elementet ligger i.
+#' @param synlig Om TRUE: finns flera element som matchar `css` (t.ex.
+#'   en dold mobil-/skrivbordskopia), läs attributet från det FÖRSTA som
+#'   faktiskt är synligt istället för alltid det första i
+#'   dokumentordning - se `js_synlig_villkor()`. Default FALSE
+#'   (oförändrat beteende).
 #'
 #' @return Attributets värde som en textsträng, eller NA_character_ om
 #'   elementet finns men saknar attributet.
@@ -1896,22 +2008,22 @@ hamta_select_varden <- function(skrap, css, iframe = NULL) {
 #' hamta_attribut(sess, "a[href$='.xlsx']", "href")
 #' }
 #' @export
-hamta_attribut <- function(skrap, css, attribut, iframe = NULL) {
+hamta_attribut <- function(skrap, css, attribut, iframe = NULL, synlig = FALSE) {
   if (!inherits(skrap, "skrapsession")) {
     stop("Objektet ar inte skapat av starta_skrapsession().")
   }
   rlang::check_installed("jsonlite")
-  
+
   js <- sprintf(
     "(function(){
        %s
-       var el = dok.querySelector(%s);
+       var el = %s;
        if (!el) return 'ELEMENT_SAKNAS';
        var v = el.getAttribute(%s);
        return v === null ? 'ATTRIBUT_SAKNAS' : v;
      })()",
     bygg_dokument_js(iframe),
-    jsonlite::toJSON(css, auto_unbox = TRUE),
+    js_hitta_element("dok", jsonlite::toJSON(css, auto_unbox = TRUE), synlig),
     jsonlite::toJSON(attribut, auto_unbox = TRUE)
   )
   

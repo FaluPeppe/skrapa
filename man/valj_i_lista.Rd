@@ -4,7 +4,7 @@
 \alias{valj_i_lista}
 \title{Sätt värde i en select-lista och trigga change/input-event}
 \usage{
-valj_i_lista(skrap, css, value, iframe = NULL, timeout_finns = 10)
+valj_i_lista(skrap, css, value, iframe = NULL, timeout_finns = 10, synlig = FALSE)
 }
 \arguments{
 \item{skrap}{Ett objekt skapat av starta_skrapsession().}
@@ -21,6 +21,12 @@ hamta_select_options()/hamta_select_varden() för att lista värden).}
 dyker upp i DOM:en innan funktionen ger upp (t.ex. om den renderas in
 asynkront efter ett föregående klick). Sätt till 0 för att slå av
 väntan helt och misslyckas direkt.}
+
+\item{synlig}{Om TRUE: finns flera \verb{<select>} som matchar \code{css} (t.ex.
+en dold mobil-/skrivbordskopia), sätt värdet i den FÖRSTA som
+faktiskt är synlig istället för alltid den första i dokumentordning
+- se \code{js_synlig_villkor()}. Gäller både väntan (\code{timeout_finns}) och
+själva valet. Default FALSE (oförändrat beteende).}
 }
 \value{
 Inget (osynligt TRUE). Kastar fel om ingen match hittas.

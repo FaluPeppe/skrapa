@@ -4,7 +4,7 @@
 \alias{hamta_select_options}
 \title{Läs ut alla options ur en select-lista, i ett enda JavaScript-anrop}
 \usage{
-hamta_select_options(skrap, css, iframe = NULL)
+hamta_select_options(skrap, css, iframe = NULL, synlig = FALSE)
 }
 \arguments{
 \item{skrap}{Ett objekt skapat av starta_skrapsession().}
@@ -14,6 +14,11 @@ hamta_select_options(skrap, css, iframe = NULL)
 \item{iframe}{Valfri CSS-selektor (eller vektor för nästlade iframes)
 till en iframe select-elementet ligger i. NULL (default) söker i
 huvuddokumentet.}
+
+\item{synlig}{Om TRUE: finns flera \verb{<select>} som matchar \code{css} (t.ex.
+en dold mobil-/skrivbordskopia), läs options från den FÖRSTA som
+faktiskt är synlig istället för alltid den första i dokumentordning
+- se \code{js_synlig_villkor()}. Default FALSE (oförändrat beteende).}
 }
 \value{
 En data.frame med kolumnerna \code{value} och \code{text}, en rad per

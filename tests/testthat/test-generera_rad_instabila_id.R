@@ -1,0 +1,84 @@
+# Minimal "rad"-lista (en handelse), med sensibla NA-default for alla
+# falt generera_rad() kan lasa - overridas per test via ...
+bygg_rad <- function(...) {
+  bas <- list(
+    hantelse = "click", tid = 0, tag = "div", id = NA_character_, id_antal = NA_real_,
+    klass = NA_character_, text = NA_character_, namn = NA_character_, typ = NA_character_,
+    varde = NA_character_, vald_text = NA_character_, iframe = NA_character_,
+    sokvag = NA_character_, text_antal = NA_real_, klass_text_antal = NA_real_,
+    aria_label = NA_character_, aria_label_antal = NA_real_, title = NA_character_,
+    title_antal = NA_real_, href = NA_character_, nedladdning = FALSE,
+    nedladdning_bekraftad = NA
+  )
+  utils::modifyList(bas, list(...))
+}
+
+test_that("ett instabilt id anvands INTE som klick-kandidat", {
+  rad <- bygg_rad(id = "digi-button-xxxxx", id_antal = 1)
+  kod <- generera_rad(rad)
+  expect_false(grepl("digi-button-xxxxx", kod, fixed = TRUE))
+  expect_match(kod, "^# OBS: kunde inte generera klick automatiskt")
+})
+
+test_that("ett instabilt id-klick faller tillbaka pa sokvagen istallet", {
+  rad <- bygg_rad(
+    id = "digi-button-xxxxx", id_antal = 1,
+    sokvag = "#stabilt-id > div:nth-of-type(1) > button:nth-of-type(1)"
+  )
+  kod <- generera_rad(rad)
+  expect_false(grepl("digi-button-xxxxx", kod, fixed = TRUE))
+  expect_match(kod, "#stabilt-id", fixed = TRUE)
+})
+
+test_that("ett stabilt id-klick fungerar precis som forut", {
+  rad <- bygg_rad(id = "visa-knapp", id_antal = 1)
+  kod <- generera_rad(rad)
+  expect_identical(kod, "klicka_via_id(skrap, '#visa-knapp')")
+})
+
+test_that("ett instabilt id pa en select-rad faller tillbaka pa sokvagen, med brackligt-varning", {
+  rad <- bygg_rad(
+    hantelse = "change", tag = "select",
+    id = "digi-form-select-tsg38", id_antal = 1,
+    sokvag = "#stabilt-id > select:nth-of-type(1)", vald_text = "CSV"
+  )
+  kod <- generera_rad(rad)
+  expect_false(grepl("digi-form-select-tsg38", kod, fixed = TRUE))
+  expect_match(kod, "#stabilt-id", fixed = TRUE)
+  expect_match(kod, "bräckligt", fixed = TRUE)
+})
+
+test_that("ett stabilt id pa en select-rad anvands utan varning, precis som forut", {
+  rad <- bygg_rad(
+    hantelse = "change", tag = "select",
+    id = "huvudmeny-select", id_antal = 1, vald_text = "CSV"
+  )
+  kod <- generera_rad(rad)
+  expect_identical(kod, 'valj_i_lista(skrap, "#huvudmeny-select", "CSV")')
+})
+
+test_that("ett instabilt id pa en textrute-rad faller tillbaka pa sokvagen", {
+  rad <- bygg_rad(
+    hantelse = "change", tag = "input", typ = "text",
+    id = "digi-form-input-ab12cd", id_antal = 1,
+    sokvag = "#stabilt-id > input:nth-of-type(1)", varde = "Dalarna"
+  )
+  kod <- generera_rad(rad)
+  expect_false(grepl("digi-form-input-ab12cd", kod, fixed = TRUE))
+  expect_match(kod, "#stabilt-id", fixed = TRUE)
+  expect_match(kod, "bräckligt", fixed = TRUE)
+})
+
+test_that("en instabil klass anvands INTE som klass_text-kandidat", {
+  # Tva kandidater - id OCH klass+text - men id:t ar ocksa instabilt, sa
+  # BARA klass+text-kandidaten ska bli kvar (som en enkel rad, inte en
+  # klicka_robust()-lista, eftersom bara en kandidat ar kvar efter
+  # filtreringen).
+  rad <- bygg_rad(
+    klass = "ng-star-inserted knapp-primar", text = "Ladda ner tabell",
+    text_antal = 2, klass_text_antal = 1, tag = "button"
+  )
+  kod <- generera_rad(rad)
+  expect_false(grepl("ng-star-inserted", kod, fixed = TRUE))
+  expect_match(kod, "knapp-primar", fixed = TRUE)
+})
