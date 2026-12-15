@@ -6,7 +6,8 @@ bygg_rad <- function(...) {
     klass = NA_character_, text = NA_character_, namn = NA_character_, typ = NA_character_,
     varde = NA_character_, vald_text = NA_character_, iframe = NA_character_,
     sokvag = NA_character_, text_antal = NA_real_, klass_text_antal = NA_real_,
-    aria_label = NA_character_, aria_label_antal = NA_real_, title = NA_character_,
+    aria_label = NA_character_, aria_label_antal = NA_real_,
+    etikett = NA_character_, etikett_antal = NA_real_, title = NA_character_,
     title_antal = NA_real_, href = NA_character_, nedladdning = FALSE,
     nedladdning_bekraftad = NA
   )
@@ -81,4 +82,72 @@ test_that("en instabil klass anvands INTE som klass_text-kandidat", {
   kod <- generera_rad(rad)
   expect_false(grepl("ng-star-inserted", kod, fixed = TRUE))
   expect_match(kod, "knapp-primar", fixed = TRUE)
+})
+
+test_that("en select-rad med instabilt id men unik etikett anvander etikett-fallback, inte sokvagen", {
+  rad <- bygg_rad(
+    hantelse = "change", tag = "select",
+    id = "digi-form-select-tsg38", id_antal = 1,
+    sokvag = "#stabilt-id > select:nth-of-type(1)", vald_text = "CSV",
+    etikett = "Filformat", etikett_antal = 1
+  )
+  kod <- generera_rad(rad)
+  expect_false(grepl("digi-form-select-tsg38", kod, fixed = TRUE))
+  expect_false(grepl("stabilt-id", kod, fixed = TRUE))
+  expect_identical(
+    kod,
+    'valj_i_lista_via_etikett(skrap, "Filformat", "CSV")  # OBS: vald via etikett - id saknas/är instabilt, verifiera'
+  )
+})
+
+test_that("en select-rad med instabilt id och ICKE unik etikett faller tillbaka pa sokvagen", {
+  rad <- bygg_rad(
+    hantelse = "change", tag = "select",
+    id = "digi-form-select-tsg38", id_antal = 1,
+    sokvag = "#stabilt-id > select:nth-of-type(1)", vald_text = "CSV",
+    etikett = "Filformat", etikett_antal = 2
+  )
+  kod <- generera_rad(rad)
+  expect_false(grepl("via_etikett", kod, fixed = TRUE))
+  expect_match(kod, "#stabilt-id", fixed = TRUE)
+  expect_match(kod, "bräckligt", fixed = TRUE)
+})
+
+test_that("ett stabilt id pa en select-rad vinner over en unik etikett", {
+  rad <- bygg_rad(
+    hantelse = "change", tag = "select",
+    id = "huvudmeny-select", id_antal = 1, vald_text = "CSV",
+    etikett = "Filformat", etikett_antal = 1
+  )
+  kod <- generera_rad(rad)
+  expect_identical(kod, 'valj_i_lista(skrap, "#huvudmeny-select", "CSV")')
+})
+
+test_that("en textrute-rad med instabilt id men unik etikett anvander etikett-fallback", {
+  rad <- bygg_rad(
+    hantelse = "change", tag = "input", typ = "text",
+    id = "digi-form-input-ab12cd", id_antal = 1,
+    sokvag = "#stabilt-id > input:nth-of-type(1)", varde = "varsel_lan",
+    etikett = "Filnamn", etikett_antal = 1
+  )
+  kod <- generera_rad(rad)
+  expect_false(grepl("digi-form-input-ab12cd", kod, fixed = TRUE))
+  expect_false(grepl("stabilt-id", kod, fixed = TRUE))
+  expect_identical(
+    kod,
+    'textruta_via_etikett(skrap, "Filnamn", "varsel_lan")  # OBS: vald via etikett - id saknas/är instabilt, verifiera'
+  )
+})
+
+test_that("en textrute-rad med instabilt id och ICKE unik etikett faller tillbaka pa sokvagen", {
+  rad <- bygg_rad(
+    hantelse = "change", tag = "input", typ = "text",
+    id = "digi-form-input-ab12cd", id_antal = 1,
+    sokvag = "#stabilt-id > input:nth-of-type(1)", varde = "varsel_lan",
+    etikett = "Filnamn", etikett_antal = NA_real_
+  )
+  kod <- generera_rad(rad)
+  expect_false(grepl("via_etikett", kod, fixed = TRUE))
+  expect_match(kod, "#stabilt-id", fixed = TRUE)
+  expect_match(kod, "bräckligt", fixed = TRUE)
 })
