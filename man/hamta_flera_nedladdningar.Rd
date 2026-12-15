@@ -69,7 +69,7 @@ göra matchningen opålitlig.
 \examples{
 \dontrun{
 skrap <- starta_skrapsession()
-selenider::open_url(skrap$session, "https://exempel.se/rapporter")
+selenider::open_url("https://exempel.se/rapporter", session = skrap$session)
 
 # Alla filer som matchar "Kvartalsrapport":
 filer <- hamta_flera_nedladdningar(

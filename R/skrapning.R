@@ -281,7 +281,7 @@ test_internetanslutning <- function(url = "https://raw.githubusercontent.com", t
 #' skrap <- starta_skrapsession()
 #' on.exit(stang_skrapsession(skrap), add = TRUE)
 #'
-#' selenider::open_url(skrap$session, "https://www.regiondalarna.se")
+#' selenider::open_url("https://www.regiondalarna.se", session = skrap$session)
 #' }
 #' @export
 starta_skrapsession <- function(port = NULL,
@@ -2342,7 +2342,7 @@ hamta_attribut <- function(skrap, css, attribut, iframe = NULL, synlig = FALSE) 
 #' @examples
 #' \dontrun{
 #' with_skrapsession({
-#'   selenider::open_url(skrap$session, "https://www.regiondalarna.se")
+#'   selenider::open_url("https://www.regiondalarna.se", session = skrap$session)
 #'   selenider::s(skrap$session, "title") |> selenider::elem_text()
 #' })
 #' }
@@ -2394,7 +2394,7 @@ with_skrapsession <- function(expr, ...) {
 #' @examples
 #' \dontrun{
 #' skrap <- starta_skrapsession()
-#' selenider::open_url(skrap$session, "https://exempel.se/statistik")
+#' selenider::open_url("https://exempel.se/statistik", session = skrap$session)
 #' # ... testar skriptet, vill borja om helt ...
 #' rensa_webblasardata(skrap)
 #' }
@@ -2586,7 +2586,7 @@ unikt_filnamn <- function(fil) {
 #' @examples
 #' \dontrun{
 #' skrap <- starta_skrapsession()
-#' selenider::open_url(skrap$session, "https://exempel.se/statistik")
+#' selenider::open_url("https://exempel.se/statistik", session = skrap$session)
 #'
 #' fil <- hamta_nedladdning(
 #'   skrap,
@@ -2737,7 +2737,7 @@ hamta_nedladdning <- function(skrap,
 #' @examples
 #' \dontrun{
 #' skrap <- starta_skrapsession()
-#' selenider::open_url(skrap$session, "https://exempel.se/rapporter")
+#' selenider::open_url("https://exempel.se/rapporter", session = skrap$session)
 #'
 #' # Alla filer som matchar "Kvartalsrapport":
 #' filer <- hamta_flera_nedladdningar(

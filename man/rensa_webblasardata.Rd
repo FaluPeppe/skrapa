@@ -52,7 +52,7 @@ själv, bara när och om du faktiskt behöver den.
 \examples{
 \dontrun{
 skrap <- starta_skrapsession()
-selenider::open_url(skrap$session, "https://exempel.se/statistik")
+selenider::open_url("https://exempel.se/statistik", session = skrap$session)
 # ... testar skriptet, vill borja om helt ...
 rensa_webblasardata(skrap)
 }

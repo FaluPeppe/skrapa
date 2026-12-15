@@ -19,7 +19,7 @@ kastar ett fel.
 \examples{
 \dontrun{
 with_skrapsession({
-  selenider::open_url(skrap$session, "https://www.regiondalarna.se")
+  selenider::open_url("https://www.regiondalarna.se", session = skrap$session)
   selenider::s(skrap$session, "title") |> selenider::elem_text()
 })
 }
