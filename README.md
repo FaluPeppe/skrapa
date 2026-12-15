@@ -77,7 +77,7 @@ library(skrapa)
 skrap <- starta_skrapsession()          # startar webbläsaren i bakgrunden
 on.exit(stang_skrapsession(skrap))      # sett så den alltid städas bort
 
-selenider::open_url(skrap$session, "https://exempel.se/statistik")
+selenider::open_url("https://exempel.se/statistik", session = skrap$session)
 
 # Klicka på en knapp/länk via dess synliga text:
 klicka_via_text(skrap, "Visa statistik")
@@ -99,7 +99,7 @@ text och värden) innan du skriver klicken, kör:
 
 ```r
 skrap <- starta_skrapsession(headless = FALSE)   # FALSE = se webbläsaren
-selenider::open_url(skrap$session, "https://exempel.se/statistik")
+selenider::open_url("https://exempel.se/statistik", session = skrap$session)
 visa_kontroller(skrap)
 ```
 
@@ -242,7 +242,7 @@ själv direkt efter din egen `open_url()`-rad. Händer det ändå, höj
 `stabil_tid`:
 
 ```r
-selenider::open_url(skrap$session, "https://exempel.se/statistik")
+selenider::open_url("https://exempel.se/statistik", session = skrap$session)
 vanta_pa_stabil_dom(skrap, stabil_tid = 2)
 ```
 

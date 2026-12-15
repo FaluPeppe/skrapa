@@ -86,6 +86,6 @@ eller blir.
 skrap <- starta_skrapsession()
 on.exit(stang_skrapsession(skrap), add = TRUE)
 
-selenider::open_url(skrap$session, "https://www.regiondalarna.se")
+selenider::open_url("https://www.regiondalarna.se", session = skrap$session)
 }
 }

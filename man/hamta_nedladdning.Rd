@@ -70,7 +70,7 @@ tidigare körningar i samma mapp aldrig skrivs över heller.
 \examples{
 \dontrun{
 skrap <- starta_skrapsession()
-selenider::open_url(skrap$session, "https://exempel.se/statistik")
+selenider::open_url("https://exempel.se/statistik", session = skrap$session)
 
 fil <- hamta_nedladdning(
   skrap,
