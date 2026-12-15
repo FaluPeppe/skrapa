@@ -23,7 +23,7 @@
 # att det är odefinierade globala variabler.
 utils::globalVariables(c(
   "hantelse", "tag", "id", "klass", "text", "vald_text", "varde",
-  "iframe", "sokvag", "aria_label", "title"
+  "iframe", "sokvag", "aria_label", "etikett", "title"
 ))
 
 # --- 0. Städa policy-styrda extra-flikar ------------------------------------
@@ -360,12 +360,74 @@ injicera_inspelning <- function(skrap) {
         return /ladda ner|export|download/.test(etikett);
       }
 
+      // Hittar elementets synliga 'etikett' - den text en användare själv
+      // skulle läsa för att förstå vad fältet/kontrollen gäller. Används
+      // som en fallback-identifierare när varken ett unikt OCH stabilt id
+      // eller en DOM-sökväg är att lita på (se instabila_monster()) -
+      // fältets etikett ändras i regel inte mellan sidladdningar även om
+      // det underliggande id:t gör det. Samma logik (medvetet hållen i
+      // synk för hand) används vid KÖRNING av det genererade skriptet, i
+      // js_hitta_via_etikett() i skrapning.R. Prövar, i fallande
+      // tillförlitlighetsordning:
+      //   1. elementets eget aria-label (om satt).
+      //   2. en <label for='...'> som pekar på elementets id.
+      //   3. en omslutande <label> (elementet nästlat inuti etiketten).
+      //   4. närmaste förälder som är ett webbkomponent-element (taggnamn
+      //      med bindestreck, t.ex. digi-form-select/app-export) - dess
+      //      sammanlagda synliga text används som en rimlig gissning när
+      //      ingen riktig <label> finns, vanligt i komponentbibliotek som
+      //      bygger 'etiketten' som vanlig text i en omslutande wrapper
+      //      snarare än en semantisk <label>.
+      function hittaEtikett(el) {
+        if (!el) return '';
+        var aria = el.getAttribute('aria-label');
+        if (aria) return aria.trim();
+        if (el.id) {
+          try {
+            var viaFor = document.querySelector('label[for=\"' + CSS.escape(el.id) + '\"]');
+            if (viaFor) return (viaFor.textContent || '').trim();
+          } catch (err) {}
+        }
+        var inslutande = el.closest ? el.closest('label') : null;
+        if (inslutande) return (inslutande.textContent || '').trim();
+        var komponent = el.parentElement;
+        while (komponent && komponent.tagName &&
+               komponent.tagName.toLowerCase().indexOf('-') === -1) {
+          komponent = komponent.parentElement;
+        }
+        if (komponent) return (komponent.innerText || komponent.textContent || '').trim();
+        return '';
+      }
+
+      // Som textAntal()/klassTextAntal() m.fl.: avgör vid inspelnings-
+      // tillfället om etiketten ensam räcker för att träffa EXAKT ett
+      // element av samma tagg-typ (bara relevant för select/input/
+      // textarea - inte knappar, som redan har text/klass+text/sökväg att
+      // falla tillbaka på via klicka_robust()).
+      function etikettAntal(etikett, tag) {
+        if (!etikett || !tag) return -1;
+        var n = 0;
+        try {
+          document.querySelectorAll(tag).forEach(function(e) {
+            if (hittaEtikett(e) === etikett) n++;
+          });
+        } catch (err) { return -1; }
+        return n;
+      }
+
       function beskriv(el) {
         var tag = el.tagName ? el.tagName.toLowerCase() : '';
         var text = (el.textContent || '').trim().slice(0, 200);
         var klass = el.className && typeof el.className === 'string' ? el.className : null;
         var aria = el.getAttribute('aria-label') || null;
         var title = el.getAttribute('title') || null;
+        // Bara formulärfält (select/input/textarea) får en etikett här -
+        // för klick (knappar m.m.) finns redan text/klass+text/sökväg att
+        // falla tillbaka på via klicka_robust(), och en knapps 'etikett'
+        // (närmaste komponent-wrapper) skulle ofta bara bli samma sak som
+        // dess egen text.
+        var etikettFalt = (tag === 'select' || tag === 'input' || tag === 'textarea');
+        var etikett = etikettFalt ? hittaEtikett(el) : '';
         return {
           tag: tag,
           id: el.id || null,
@@ -384,6 +446,8 @@ injicera_inspelning <- function(skrap) {
           klass_text_antal: klassTextAntal(klass, text, tag),
           aria_label: aria,
           aria_label_antal: ariaAntal(aria),
+          etikett: etikett || null,
+          etikett_antal: etikett ? etikettAntal(etikett, tag) : -1,
           title: title,
           title_antal: titleAntal(title),
           href: (tag === 'a') ? (el.href || null) : null,
@@ -590,6 +654,7 @@ lasa_av_inspelning <- function(skrap) {
       vald_text = character(), iframe = character(), sokvag = character(),
       text_antal = double(), klass_text_antal = double(),
       aria_label = character(), aria_label_antal = double(),
+      etikett = character(), etikett_antal = double(),
       title = character(), title_antal = double(),
       href = character(), nedladdning = logical()
     ))
@@ -604,6 +669,7 @@ lasa_av_inspelning <- function(skrap) {
       vald_text = character(), iframe = character(), sokvag = character(),
       text_antal = double(), klass_text_antal = double(),
       aria_label = character(), aria_label_antal = double(),
+      etikett = character(), etikett_antal = double(),
       title = character(), title_antal = double(),
       href = character(), nedladdning = logical()
     ))
@@ -628,6 +694,8 @@ lasa_av_inspelning <- function(skrap) {
       klass_text_antal = h$klass_text_antal %||% NA_real_,
       aria_label = h$aria_label %||% NA_character_,
       aria_label_antal = h$aria_label_antal %||% NA_real_,
+      etikett = h$etikett %||% NA_character_,
+      etikett_antal = h$etikett_antal %||% NA_real_,
       title = h$title %||% NA_character_,
       title_antal = h$title_antal %||% NA_real_,
       href = h$href %||% NA_character_,
@@ -914,6 +982,21 @@ generera_rad <- function(rad) {
     # helt - annars skulle valj_i_lista() fa ett id som garanterat slutar
     # peka fel redan vid nasta sidladdning.
     id_anvandbart <- !is.na(rad$id) && nzchar(rad$id) && !ar_instabil_identifierare(rad$id)
+    # Saknas ett användbart id - provas fältets ETIKETT näst (se
+    # hittaEtikett()/etikettAntal() i beskriv() ovan): den är i regel
+    # stabil mellan sidladdningar även när id:t inte är det, och räcker
+    # för att generera en rad som inte beror på elementets DOM-position
+    # alls (till skillnad från sökvägs-fallbacken nedan). Används bara
+    # när etiketten faktiskt var UNIK bland select-listor vid
+    # inspelningstillfället (etikett_antal == 1) - annars vet vi inte
+    # vilken av flera listor med samma etikett som avsågs.
+    if (!id_anvandbart && !is.na(rad$etikett) && nzchar(rad$etikett) &&
+        !is.na(rad$etikett_antal) && rad$etikett_antal == 1) {
+      return(sprintf(
+        'valj_i_lista_via_etikett(skrap, "%s", "%s"%s)  # OBS: vald via etikett - id saknas/är instabilt, verifiera',
+        aria_stad(rad$etikett), aria_stad(rad$vald_text), iframe_arg(rad$iframe)
+      ))
+    }
     css <- if (id_anvandbart) sprintf("#%s", rad$id) else forsta_sokvag(rad$sokvag)
     if (is.na(css) || !nzchar(css)) {
       return(sprintf(
@@ -946,9 +1029,17 @@ generera_rad <- function(rad) {
   }
 
   if (rad$hantelse == "change") {
-    # Se motsvarande kommentar i select-grenen ovan - ett instabilt id
-    # behandlas som om det saknades helt.
+    # Se motsvarande kommentarer i select-grenen ovan - ett instabilt id
+    # behandlas som om det saknades helt, och etiketten provas da innan
+    # sokvags-fallbacken.
     id_anvandbart <- !is.na(rad$id) && nzchar(rad$id) && !ar_instabil_identifierare(rad$id)
+    if (!id_anvandbart && !is.na(rad$etikett) && nzchar(rad$etikett) &&
+        !is.na(rad$etikett_antal) && rad$etikett_antal == 1) {
+      return(sprintf(
+        'textruta_via_etikett(skrap, "%s", "%s"%s)  # OBS: vald via etikett - id saknas/är instabilt, verifiera',
+        aria_stad(rad$etikett), aria_stad(rad$varde), iframe_arg(rad$iframe)
+      ))
+    }
     css <- if (id_anvandbart) sprintf("#%s", rad$id) else forsta_sokvag(rad$sokvag)
     if (is.na(css) || !nzchar(css)) {
       return(sprintf(
@@ -1644,6 +1735,7 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
         vald_text = character(), iframe = character(), sokvag = character(),
         text_antal = double(), klass_text_antal = double(),
         aria_label = character(), aria_label_antal = double(),
+        etikett = character(), etikett_antal = double(),
         title = character(), title_antal = double(),
         href = character(), nedladdning = logical(),
         nedladdning_bekraftad = logical()
@@ -1758,7 +1850,7 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
     
     output$logg_tabell <- shiny::renderUI({
       df <- handelser() |>
-        dplyr::select(hantelse, tag, id, klass, text, aria_label, title, vald_text, varde, iframe, sokvag)
+        dplyr::select(hantelse, tag, id, klass, text, aria_label, etikett, title, vald_text, varde, iframe, sokvag)
       if (nrow(df) == 0) return(shiny::tags$em("Inga händelser inspelade ännu."))
       
       kolumner <- names(df)

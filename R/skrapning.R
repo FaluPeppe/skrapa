@@ -605,6 +605,66 @@ js_hitta_element <- function(dok_uttryck, css_json, synlig = FALSE) {
   )
 }
 
+#' Bygg ett JS-uttryck som hittar element via sin synliga etikett (internt)
+#'
+#' Löser samma problem som ramverksgenererade/instabila id:n (se
+#' `ar_instabil_identifierare()` i `inspelning.R`): när inget id går att
+#' lita på är fältets etikett - den text en användare själv skulle läsa
+#' för att förstå vad fältet gäller - oftast stabilare mellan
+#' sidladdningar. Samma "hitta etikett"-logik (medvetet hållen i synk för
+#' hand) används vid INSPELNING i `hittaEtikett()` i `inspelning.R`'s
+#' injicerade JS.
+#'
+#' Returnerar ett JS-UTTRYCK (ingen avslutande semikolon) som evalueras
+#' till en ARRAY av matchande element - anroparen avgör själv om 0 eller
+#' fler än 1 träff ska ge fel (se t.ex. `valj_i_lista_via_etikett()`).
+#' Etiketten matchas som en delsträng, skiftlägesokänsligt, i enlighet
+#' med hur paketets `*_via_etikett()`-funktioner är dokumenterade.
+#'
+#' @param dok_uttryck JS-uttryck för dokumentet att söka i, t.ex. `"dok"`.
+#' @param etikett_json En redan JSON-kodad etikett-delsträng att leta efter
+#'   (`jsonlite::toJSON(etikett, auto_unbox = TRUE)`).
+#' @param tag_selector_json En redan JSON-kodad CSS-selektor som avgränsar
+#'   VILKA element som räknas som kandidater (t.ex. `"select"` eller en
+#'   kommaseparerad lista för kryssrutor/radioknappar).
+#' @param synlig Om TRUE (default): behåll bara kandidater som är synliga
+#'   (se `js_synlig_villkor()`). FALSE söker bland alla träffar oavsett
+#'   synlighet.
+#' @return Ett JS-uttryck som evalueras till en array av element.
+#' @keywords internal
+js_hitta_via_etikett <- function(dok_uttryck, etikett_json, tag_selector_json, synlig = TRUE) {
+  synlig_villkor <- if (isTRUE(synlig)) {
+    " && k.el.getClientRects().length > 0 && getComputedStyle(k.el).visibility !== 'hidden'"
+  } else {
+    ""
+  }
+  sprintf(
+    "[...%s.querySelectorAll(%s)].map(function(el) {
+       var etikettText = '';
+       if (el.getAttribute('aria-label')) {
+         etikettText = el.getAttribute('aria-label');
+       } else if (el.id && %s.querySelector('label[for=\"' + CSS.escape(el.id) + '\"]')) {
+         etikettText = %s.querySelector('label[for=\"' + CSS.escape(el.id) + '\"]').textContent;
+       } else if (el.closest('label')) {
+         etikettText = el.closest('label').textContent;
+       } else {
+         var komponent = el.parentElement;
+         while (komponent && komponent.tagName &&
+                komponent.tagName.toLowerCase().indexOf('-') === -1) {
+           komponent = komponent.parentElement;
+         }
+         if (komponent) etikettText = komponent.innerText || komponent.textContent || '';
+       }
+       return { el: el, etikett: (etikettText || '').trim() };
+     }).filter(function(k) {
+       return k.etikett.toLowerCase().indexOf(%s.toLowerCase()) !== -1%s;
+     }).map(function(k) { return k.el; })",
+    dok_uttryck, tag_selector_json,
+    dok_uttryck, dok_uttryck,
+    etikett_json, synlig_villkor
+  )
+}
+
 #' Bygg JavaScript som pekar in i en (eventuellt nästlad) iframe
 #'
 #' Genererar en JS-kodsnutt som sätter variabeln `dok` till huvudsidans
@@ -1655,6 +1715,82 @@ valj_i_lista <- function(skrap, css, value, iframe = NULL, timeout_finns = 10,
   invisible(TRUE)
 }
 
+#' Sätt värde i en select-lista, hittad via sin synliga etikett
+#'
+#' Som `valj_i_lista()`, men istället för en CSS-selektor anges fältets
+#' synliga ETIKETT - den text en användare själv skulle läsa för att
+#' förstå vad fältet gäller (`<label for>`, `aria-label`, en omslutande
+#' `<label>`, eller annars närmaste komponent-wrappers synliga text - se
+#' `js_hitta_via_etikett()`). Användbar när `<select>`-elementets id är
+#' genererat/instabilt (se `ar_instabil_identifierare()`) och alltså inte
+#' går att lita på mellan sidladdningar, men etiketten gör det.
+#'
+#' Etiketten matchas som en delsträng, skiftlägesokänsligt. Finns 0 eller
+#' fler än 1 träff kvar efter synlighetsfiltreringen (se `synlig`) kastas
+#' ett tydligt fel istället för att gissa - ange en snävare etikett, eller
+#' `synlig = FALSE` om den rätta listan råkar vara osynlig just då.
+#'
+#' @param skrap Ett objekt skapat av starta_skrapsession().
+#' @param etikett Delsträng att leta efter i fältets synliga etikett,
+#'   skiftlägesokänsligt.
+#' @param value Option-värdet (`<option value="...">`) som ska väljas.
+#' @param synlig Om TRUE (default): matcha bara synliga `<select>`-element
+#'   (se `js_synlig_villkor()`) - annars kastas fel om det finns flera
+#'   dolda kopior. FALSE söker bland alla, synliga som dolda.
+#' @param iframe Valfri CSS-selektor (eller vektor för nästlade iframes)
+#'   till en iframe select-elementet ligger i. NULL (default) söker i
+#'   huvuddokumentet.
+#'
+#' @return Inget (osynligt TRUE). Kastar fel om det inte finns exakt en
+#'   träff.
+#'
+#' @examples
+#' \dontrun{
+#' valj_i_lista_via_etikett(skrap, "Filformat", "csv")
+#' }
+#' @export
+valj_i_lista_via_etikett <- function(skrap, etikett, value, synlig = TRUE, iframe = NULL) {
+  if (!inherits(skrap, "skrapsession")) {
+    stop("Objektet ar inte skapat av starta_skrapsession().")
+  }
+  rlang::check_installed("jsonlite")
+
+  js <- sprintf(
+    "(function(){
+       %s
+       var kandidater = %s;
+       if (kandidater.length === 0) return 'INGEN_TRAFF';
+       if (kandidater.length > 1) return 'FLERA_TRAFFAR:' + kandidater.length;
+       var sel = kandidater[0];
+       sel.value = %s;
+       sel.dispatchEvent(new Event('change', { bubbles: true }));
+       sel.dispatchEvent(new Event('input', { bubbles: true }));
+       return 'OK';
+     })()",
+    bygg_dokument_js(iframe),
+    js_hitta_via_etikett(
+      "dok", jsonlite::toJSON(etikett, auto_unbox = TRUE),
+      jsonlite::toJSON("select", auto_unbox = TRUE), synlig
+    ),
+    jsonlite::toJSON(value, auto_unbox = TRUE)
+  )
+
+  resultat <- kor_js(skrap, js)
+  kontrollera_iframe_svar(resultat)
+  if (identical(resultat, "INGEN_TRAFF")) {
+    stop(sprintf(
+      'Hittade ingen select-lista med etikett som innehaller "%s".', etikett
+    ))
+  }
+  if (is.character(resultat) && startsWith(resultat, "FLERA_TRAFFAR:")) {
+    stop(sprintf(
+      'Hittade %s select-listor med etikett som innehaller "%s" - ange en snavare etikett, eller synlig = FALSE/TRUE.',
+      sub("^FLERA_TRAFFAR:", "", resultat), etikett
+    ))
+  }
+  invisible(TRUE)
+}
+
 #' Fyll i text i en textruta, direkt via JavaScript
 #'
 #' Som valj_option_utan_event(), fast för `input[type=text]`/`textarea`
@@ -1731,6 +1867,154 @@ textruta_inmatning <- function(skrap, css, text, rensa = TRUE, iframe = NULL,
   kontrollera_iframe_svar(resultat)
   if (identical(resultat, "ELEMENT_SAKNAS")) {
     stop("Hittade ingen textruta som matchar: ", css)
+  }
+  invisible(TRUE)
+}
+
+#' Fyll i text i en textruta, hittad via sin synliga etikett
+#'
+#' Som `textruta_inmatning()`, men istället för en CSS-selektor anges
+#' fältets synliga ETIKETT - se `valj_i_lista_via_etikett()` för samma
+#' resonemang (gäller textinmatningsfält/textarea istället för
+#' select-listor).
+#'
+#' @param skrap Ett objekt skapat av starta_skrapsession().
+#' @param etikett Delsträng att leta efter i fältets synliga etikett,
+#'   skiftlägesokänsligt.
+#' @param text Texten som ska skrivas in.
+#' @param rensa Om fältets befintliga innehåll ska rensas först (default
+#'   TRUE, dvs. `text` ersätter allt). Med FALSE läggs `text` på slutet av
+#'   det som redan står i fältet.
+#' @param synlig Om TRUE (default): matcha bara synliga fält (se
+#'   `js_synlig_villkor()`) - annars kastas fel om det finns flera dolda
+#'   kopior. FALSE söker bland alla, synliga som dolda.
+#' @param iframe Valfri CSS-selektor till en iframe som fältet ligger i.
+#'
+#' @return Inget (osynligt TRUE). Kastar fel om det inte finns exakt en
+#'   träff.
+#'
+#' @examples
+#' \dontrun{
+#' textruta_via_etikett(skrap, "Filnamn", "varsel_lan")
+#' }
+#' @export
+textruta_via_etikett <- function(skrap, etikett, text, rensa = TRUE, synlig = TRUE,
+                                 iframe = NULL) {
+  if (!inherits(skrap, "skrapsession")) {
+    stop("Objektet ar inte skapat av starta_skrapsession().")
+  }
+  rlang::check_installed("jsonlite")
+
+  js <- sprintf(
+    "(function(){
+       %s
+       var kandidater = %s;
+       if (kandidater.length === 0) return 'INGEN_TRAFF';
+       if (kandidater.length > 1) return 'FLERA_TRAFFAR:' + kandidater.length;
+       var el = kandidater[0];
+       el.value = %s ? %s : (el.value || '') + %s;
+       el.dispatchEvent(new Event('input', {bubbles: true}));
+       el.dispatchEvent(new Event('change', {bubbles: true}));
+       return 'OK';
+     })()",
+    bygg_dokument_js(iframe),
+    js_hitta_via_etikett(
+      "dok", jsonlite::toJSON(etikett, auto_unbox = TRUE),
+      jsonlite::toJSON(
+        "input:not([type='checkbox']):not([type='radio']):not([type='button']):not([type='submit']):not([type='file']), textarea",
+        auto_unbox = TRUE
+      ),
+      synlig
+    ),
+    if (isTRUE(rensa)) "true" else "false",
+    jsonlite::toJSON(as.character(text), auto_unbox = TRUE),
+    jsonlite::toJSON(as.character(text), auto_unbox = TRUE)
+  )
+
+  resultat <- kor_js(skrap, js)
+  kontrollera_iframe_svar(resultat)
+  if (identical(resultat, "INGEN_TRAFF")) {
+    stop(sprintf(
+      'Hittade inget textfalt med etikett som innehaller "%s".', etikett
+    ))
+  }
+  if (is.character(resultat) && startsWith(resultat, "FLERA_TRAFFAR:")) {
+    stop(sprintf(
+      'Hittade %s textfalt med etikett som innehaller "%s" - ange en snavare etikett, eller synlig = FALSE/TRUE.',
+      sub("^FLERA_TRAFFAR:", "", resultat), etikett
+    ))
+  }
+  invisible(TRUE)
+}
+
+#' Markera/avmarkera en kryssruta eller radioknapp, hittad via sin synliga
+#' etikett
+#'
+#' Sätter `.checked` direkt via JavaScript, istället för ett riktigt klick -
+#' fältet hittas via sin synliga ETIKETT (se `valj_i_lista_via_etikett()`
+#' för samma resonemang) snarare än en CSS-selektor. Rör bara elementet
+#' (och avfyrar `change`/`input`) om det nuvarande tillståndet faktiskt
+#' skiljer sig från `markerad`.
+#'
+#' @param skrap Ett objekt skapat av starta_skrapsession().
+#' @param etikett Delsträng att leta efter i kryssrutans/radioknappens
+#'   synliga etikett, skiftlägesokänsligt.
+#' @param markerad TRUE för att kryssa i, FALSE för att kryssa ur.
+#' @param synlig Om TRUE (default): matcha bara synliga kontroller (se
+#'   `js_synlig_villkor()`) - annars kastas fel om det finns flera dolda
+#'   kopior. FALSE söker bland alla, synliga som dolda.
+#' @param iframe Valfri CSS-selektor till en iframe kontrollen ligger i.
+#'
+#' @return Inget (osynligt TRUE). Kastar fel om det inte finns exakt en
+#'   träff.
+#'
+#' @examples
+#' \dontrun{
+#' kryssruta_via_etikett(skrap, "Jag godkanner villkoren", TRUE)
+#' }
+#' @export
+kryssruta_via_etikett <- function(skrap, etikett, markerad, synlig = TRUE, iframe = NULL) {
+  if (!inherits(skrap, "skrapsession")) {
+    stop("Objektet ar inte skapat av starta_skrapsession().")
+  }
+  rlang::check_installed("jsonlite")
+
+  markerad_js <- if (isTRUE(markerad)) "true" else "false"
+  js <- sprintf(
+    "(function(){
+       %s
+       var kandidater = %s;
+       if (kandidater.length === 0) return 'INGEN_TRAFF';
+       if (kandidater.length > 1) return 'FLERA_TRAFFAR:' + kandidater.length;
+       var el = kandidater[0];
+       if (el.checked !== %s) {
+         el.checked = %s;
+         el.dispatchEvent(new Event('change', { bubbles: true }));
+         el.dispatchEvent(new Event('input', { bubbles: true }));
+       }
+       return 'OK';
+     })()",
+    bygg_dokument_js(iframe),
+    js_hitta_via_etikett(
+      "dok", jsonlite::toJSON(etikett, auto_unbox = TRUE),
+      jsonlite::toJSON("input[type='checkbox'], input[type='radio']", auto_unbox = TRUE),
+      synlig
+    ),
+    markerad_js, markerad_js
+  )
+
+  resultat <- kor_js(skrap, js)
+  kontrollera_iframe_svar(resultat)
+  if (identical(resultat, "INGEN_TRAFF")) {
+    stop(sprintf(
+      'Hittade ingen kryssruta/radioknapp med etikett som innehaller "%s".', etikett
+    ))
+  }
+  if (is.character(resultat) && startsWith(resultat, "FLERA_TRAFFAR:")) {
+    stop(sprintf(
+      'Hittade %s kryssrutor/radioknappar med etikett som innehaller "%s" - ange en snavare etikett, eller synlig = FALSE/TRUE.',
+      sub("^FLERA_TRAFFAR:", "", resultat), etikett
+    ))
   }
   invisible(TRUE)
 }
