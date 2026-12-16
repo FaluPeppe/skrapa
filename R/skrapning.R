@@ -1529,8 +1529,8 @@ klicka_via_id <- function(skrap, css, vanta = TRUE, grace = 0.3, timeout = 30,
 
 #' Bygg klick-JS för en enskild kandidat åt klicka_robust() (intern)
 #'
-#' @param kandidat En lista med `typ` ("css", "text" eller "klass_text") och
-#'   de fält den typen kräver - se klicka_robust().
+#' @param kandidat En lista med `typ` ("css", "text", "klass_text" eller
+#'   "text_variant") och de fält den typen kräver - se klicka_robust().
 #' @param iframe Vidarebefordras till bygg_dokument_js().
 #' @return En JS-sträng som returnerar TRUE om kandidaten hittades och
 #'   klickades, annars FALSE.
@@ -1595,10 +1595,40 @@ bygg_klick_js_for_kandidat <- function(kandidat, iframe) {
       js_klicka_el("els[i]")
     ))
   }
+  if (identical(kandidat$typ, "text_variant")) {
+    # Som "text", men kraver OCKSA att className innehaller en delstrang
+    # (t.ex. en variant-token som "variation-primary") och att elementet ar
+    # synligt - for komponentknappar (digi-button/app-* m.fl.) dar tva
+    # knappar har EXAKT samma text men olika variant, se
+    # klicka_via_text()s klass_innehaller/synlig i den har filen.
+    selector <- kandidat$selector
+    if (is.null(selector)) {
+      selector <- "a, button, input[type=button], input[type=submit], label"
+    }
+    return(sprintf(
+      "(function(){
+         %s
+         var els = dok.querySelectorAll(%s);
+         for (var i = 0; i < els.length; i++) {
+           if (els[i].textContent.trim() === %s%s%s) {
+             window.__skrapKlickMarkering = true;
+             %s;
+             return true;
+           }
+         }
+         return false;
+       })()",
+      dok, jsonlite::toJSON(selector, auto_unbox = TRUE),
+      jsonlite::toJSON(kandidat$text, auto_unbox = TRUE),
+      js_synlig_villkor("els[i]", TRUE),
+      js_klass_innehaller_villkor("els[i]", kandidat$klass_innehaller),
+      js_klicka_el("els[i]")
+    ))
+  }
 
   stop(
     "Okand kandidattyp: '", kandidat$typ, "' - giltiga typer ar ",
-    "'css', 'text' och 'klass_text'."
+    "'css', 'text', 'klass_text' och 'text_variant'."
   )
 }
 
@@ -1616,6 +1646,11 @@ beskriv_kandidat <- function(kandidat) {
   if (identical(kandidat$typ, "klass_text")) {
     tag <- if (is.null(kandidat$tag)) "div" else kandidat$tag
     return(sprintf("klass '%s' + text '%s' (tagg '%s')", kandidat$klass, kandidat$text, tag))
+  }
+  if (identical(kandidat$typ, "text_variant")) {
+    return(sprintf(
+      "text '%s' + klass innehaller '%s' (synlig)", kandidat$text, kandidat$klass_innehaller
+    ))
   }
   "okand kandidattyp"
 }
@@ -1640,6 +1675,12 @@ beskriv_kandidat <- function(kandidat) {
 #'   text, inom valfri `selector` (default som klicka_via_text()).
 #' - `list(typ = "klass_text", klass = "...", text = "...", tag = "div")` -
 #'   CSS-klass OCH exakt text, som klicka_via_klass_och_text().
+#' - `list(typ = "text_variant", text = "...", klass_innehaller = "...", selector = NULL)` -
+#'   exakt synlig text OCH att `className` innehåller en delsträng, bland
+#'   bara SYNLIGA element - för komponentknappar (digi-button/app-* m.fl.)
+#'   där flera knappar delar exakt samma text men skiljs åt av en
+#'   variant-klass (t.ex. `"variation-primary"`), som
+#'   `klicka_via_text(..., synlig = TRUE, klass_innehaller = "...")`.
 #'
 #' Skriver ut (via `message()`) vilken kandidat som faktiskt träffade -
 #' kör du skriptet några gånger och ser att det alltid är kandidat 1 som

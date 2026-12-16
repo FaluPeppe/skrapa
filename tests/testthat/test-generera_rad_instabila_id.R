@@ -7,6 +7,7 @@ bygg_rad <- function(...) {
     klass = NA_character_, text = NA_character_, namn = NA_character_, typ = NA_character_,
     varde = NA_character_, vald_text = NA_character_, iframe = NA_character_,
     sokvag = NA_character_, text_antal = NA_real_, klass_text_antal = NA_real_,
+    variant_klass = NA_character_, text_variant_antal = NA_real_,
     aria_label = NA_character_, aria_label_antal = NA_real_,
     etikett = NA_character_, etikett_antal = NA_real_, title = NA_character_,
     title_antal = NA_real_, href = NA_character_, nedladdning = FALSE,
@@ -201,4 +202,54 @@ test_that("ett stabilt men delat textrute-id med exakt en synlig kopia anvands m
     kod,
     'textruta_inmatning(skrap, "#sokfalt", "Dalarna", synlig = TRUE)  # OBS: id:t delas av flera element, men bara en kopia var synlig - verifiera'
   )
+})
+
+test_that("tva knappar med samma text men olika variant-klass skiljs at med klass_innehaller", {
+  rad <- bygg_rad(
+    tag = "button", text = "Ladda ner tabell", text_antal = 2,
+    variant_klass = "variation-primary", text_variant_antal = 1
+  )
+  kod <- generera_rad(rad)
+  expect_identical(
+    kod,
+    'klicka_via_text(skrap, "Ladda ner tabell", synlig = TRUE, klass_innehaller = "variation-primary")'
+  )
+})
+
+test_that("variant-klass-kandidaten anvands INTE om text redan ar unik", {
+  rad <- bygg_rad(
+    tag = "button", text = "Ladda ner tabell", text_antal = 1,
+    variant_klass = "variation-primary", text_variant_antal = 1
+  )
+  kod <- generera_rad(rad)
+  expect_identical(kod, 'klicka_via_text(skrap, "Ladda ner tabell")')
+})
+
+test_that("variant-klass-kandidaten anvands INTE om text+variant anda inte ar unikt", {
+  rad <- bygg_rad(
+    tag = "button", text = "Ladda ner tabell", text_antal = 2,
+    variant_klass = "variation-primary", text_variant_antal = 2,
+    sokvag = "#stabilt-id > button:nth-of-type(1)"
+  )
+  kod <- generera_rad(rad)
+  expect_false(grepl("klass_innehaller", kod, fixed = TRUE))
+  expect_match(kod, "#stabilt-id", fixed = TRUE)
+})
+
+test_that("bygg_klick_js_for_kandidat() for text_variant bygger ratt JS-villkor", {
+  js <- bygg_klick_js_for_kandidat(
+    list(typ = "text_variant", text = "Ladda ner tabell", klass_innehaller = "variation-primary"),
+    iframe = NULL
+  )
+  expect_match(js, "textContent.trim() === \"Ladda ner tabell\"", fixed = TRUE)
+  expect_match(js, "getClientRects().length > 0", fixed = TRUE)
+  expect_match(js, 'indexOf("variation-primary") !== -1', fixed = TRUE)
+})
+
+test_that("beskriv_kandidat() for text_variant ger en begriplig beskrivning", {
+  beskrivning <- beskriv_kandidat(
+    list(typ = "text_variant", text = "Ladda ner tabell", klass_innehaller = "variation-primary")
+  )
+  expect_match(beskrivning, "Ladda ner tabell", fixed = TRUE)
+  expect_match(beskrivning, "variation-primary", fixed = TRUE)
 })

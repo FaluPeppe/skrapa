@@ -72,6 +72,12 @@ Varje kandidat är en lista med ett \code{typ}-fält:
 text, inom valfri \code{selector} (default som klicka_via_text()).
 \item \code{list(typ = "klass_text", klass = "...", text = "...", tag = "div")} -
 CSS-klass OCH exakt text, som klicka_via_klass_och_text().
+\item \code{list(typ = "text_variant", text = "...", klass_innehaller = "...", selector = NULL)} -
+exakt synlig text OCH att \code{className} innehåller en delsträng, bland
+bara SYNLIGA element - för komponentknappar (digi-button/app-* m.fl.)
+där flera knappar delar exakt samma text men skiljs åt av en
+variant-klass (t.ex. \code{"variation-primary"}), som
+\code{klicka_via_text(..., synlig = TRUE, klass_innehaller = "...")}.
 }
 
 Skriver ut (via \code{message()}) vilken kandidat som faktiskt träffade -
