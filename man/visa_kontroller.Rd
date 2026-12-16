@@ -13,5 +13,6 @@ visa_kontroller(skrap, max_options = 10)
 }
 \description{
 Som inspektera_kontroller(), men skriver en lättläst sammanfattning till
-konsolen istället för att returnera data.
+konsolen istället för att returnera data - inklusive varningar om
+synlighets-/id-/dubblettfallgroparna den upptäcker (se där).
 }

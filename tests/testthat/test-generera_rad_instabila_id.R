@@ -3,6 +3,7 @@
 bygg_rad <- function(...) {
   bas <- list(
     hantelse = "click", tid = 0, tag = "div", id = NA_character_, id_antal = NA_real_,
+    id_antal_synligt = NA_real_,
     klass = NA_character_, text = NA_character_, namn = NA_character_, typ = NA_character_,
     varde = NA_character_, vald_text = NA_character_, iframe = NA_character_,
     sokvag = NA_character_, text_antal = NA_real_, klass_text_antal = NA_real_,
@@ -96,7 +97,7 @@ test_that("en select-rad med instabilt id men unik etikett anvander etikett-fall
   expect_false(grepl("stabilt-id", kod, fixed = TRUE))
   expect_identical(
     kod,
-    'valj_i_lista_via_etikett(skrap, "Filformat", "CSV")  # OBS: vald via etikett - id saknas/är instabilt, verifiera'
+    'valj_i_lista_via_etikett(skrap, "Filformat", "CSV")  # OBS: vald via etikett - id saknas/är instabilt/är en odetekterad dubblett, verifiera'
   )
 })
 
@@ -135,7 +136,7 @@ test_that("en textrute-rad med instabilt id men unik etikett anvander etikett-fa
   expect_false(grepl("stabilt-id", kod, fixed = TRUE))
   expect_identical(
     kod,
-    'textruta_via_etikett(skrap, "Filnamn", "varsel_lan")  # OBS: vald via etikett - id saknas/är instabilt, verifiera'
+    'textruta_via_etikett(skrap, "Filnamn", "varsel_lan")  # OBS: vald via etikett - id saknas/är instabilt/är en odetekterad dubblett, verifiera'
   )
 })
 
@@ -150,4 +151,54 @@ test_that("en textrute-rad med instabilt id och ICKE unik etikett faller tillbak
   expect_false(grepl("via_etikett", kod, fixed = TRUE))
   expect_match(kod, "#stabilt-id", fixed = TRUE)
   expect_match(kod, "bräckligt", fixed = TRUE)
+})
+
+test_that("ett stabilt men delat select-id med exakt en synlig kopia anvands med synlig = TRUE", {
+  rad <- bygg_rad(
+    hantelse = "change", tag = "select",
+    id = "huvudmeny-select", id_antal = 2, id_antal_synligt = 1, vald_text = "CSV"
+  )
+  kod <- generera_rad(rad)
+  expect_identical(
+    kod,
+    'valj_i_lista(skrap, "#huvudmeny-select", "CSV", synlig = TRUE)  # OBS: id:t delas av flera element, men bara en kopia var synlig - verifiera'
+  )
+})
+
+test_that("ett stabilt select-id som delas men INTE har exakt en synlig kopia faller tillbaka pa sokvagen", {
+  rad <- bygg_rad(
+    hantelse = "change", tag = "select",
+    id = "huvudmeny-select", id_antal = 2, id_antal_synligt = 2,
+    sokvag = "#stabilt-id > select:nth-of-type(1)", vald_text = "CSV"
+  )
+  kod <- generera_rad(rad)
+  expect_false(grepl("huvudmeny-select", kod, fixed = TRUE))
+  expect_match(kod, "#stabilt-id", fixed = TRUE)
+  expect_match(kod, "bräckligt", fixed = TRUE)
+})
+
+test_that("ett delat select-id med en unik etikett anvander etikett-fallback nar synligheten inte raddar id:t", {
+  rad <- bygg_rad(
+    hantelse = "change", tag = "select",
+    id = "huvudmeny-select", id_antal = 2, id_antal_synligt = 2,
+    sokvag = "#stabilt-id > select:nth-of-type(1)", vald_text = "CSV",
+    etikett = "Filformat", etikett_antal = 1
+  )
+  kod <- generera_rad(rad)
+  expect_identical(
+    kod,
+    'valj_i_lista_via_etikett(skrap, "Filformat", "CSV")  # OBS: vald via etikett - id saknas/är instabilt/är en odetekterad dubblett, verifiera'
+  )
+})
+
+test_that("ett stabilt men delat textrute-id med exakt en synlig kopia anvands med synlig = TRUE", {
+  rad <- bygg_rad(
+    hantelse = "change", tag = "input", typ = "text",
+    id = "sokfalt", id_antal = 2, id_antal_synligt = 1, varde = "Dalarna"
+  )
+  kod <- generera_rad(rad)
+  expect_identical(
+    kod,
+    'textruta_inmatning(skrap, "#sokfalt", "Dalarna", synlig = TRUE)  # OBS: id:t delas av flera element, men bara en kopia var synlig - verifiera'
+  )
 })

@@ -869,11 +869,28 @@ scrolla <- function(skrap, steg = 800, element = NULL, till_botten = FALSE, ifra
 #' Ovärderlig när man bygger ett nytt skrapskript: öppna sidan, kör denna,
 #' och du ser exakt vilka id:n, values och texter du ska styra mot.
 #'
+#' Upptäcker också, direkt i kartläggningen istället för som tysta fel
+#' längre fram, de tre vanligaste fallgroparna på sidor med
+#' komponentbibliotek (Angular/Digi, Stencil, SiteVision m.fl.):
+#' - **`synlig`**: om elementet (eller för en option, dess `<select>`) är
+#'   synligt (`getClientRects().length > 0` och inte `visibility: hidden`).
+#'   En dold kopia (se `dubblett` nedan) går annars igenom tyst utan effekt.
+#' - **`instabilt_id`**: om `id` matchar ett känt ramverksgenererat mönster
+#'   (se `ar_instabil_identifierare()` i `inspelning.R`) och alltså byts
+#'   mellan sidladdningar - ett sådant id ska man inte bygga ett skript
+#'   kring, även om det råkar vara unikt just nu.
+#' - **`dubblett`**: om flera element (select/klickbart element/
+#'   inmatningsfält) delar exakt samma synliga etikett/text - typiskt en
+#'   dold mobil-/skrivbordskopia av samma formulär, eller två knappar med
+#'   samma text (t.ex. en primär och en sekundär "Ladda ner"-knapp).
+#'
 #' @param skrap Ett objekt skapat av starta_skrapsession().
 #'
 #' @return En lista med tre data.frames: selects (en rad per option, med
-#'   select_id, multiple, value, text, selected), klickbara (id, tag, text)
-#'   och inmatning (id, typ, name, value, checked).
+#'   select_id, synlig, etikett, dubblett, instabilt_id, multiple, value,
+#'   text, selected), klickbara (id, tag, class, href, text, synlig,
+#'   dubblett, instabilt_id) och inmatning (id, typ, name, value, checked,
+#'   synlig, etikett, dubblett, instabilt_id).
 #'
 #' @examples
 #' \dontrun{
@@ -882,6 +899,7 @@ scrolla <- function(skrap, steg = 800, element = NULL, till_botten = FALSE, ifra
 #' kontroller <- inspektera_kontroller(skrap)
 #' kontroller$selects     # alla dropdowns och deras alternativ
 #' kontroller$klickbara   # alla länkar och knappar
+#' kontroller$selects[kontroller$selects$dubblett, ]  # dolda kopior?
 #' }
 #' @export
 inspektera_kontroller <- function(skrap) {
@@ -889,63 +907,146 @@ inspektera_kontroller <- function(skrap) {
     stop("Objektet ar inte skapat av starta_skrapsession().")
   }
   rlang::check_installed("jsonlite")
-  
-  js <- "JSON.stringify({
-    selects: [...document.querySelectorAll('select')].flatMap(s =>
-      [...s.options].map(o => ({
-        select_id: s.id || s.name || '(utan id)',
-        multiple: s.multiple,
-        value: o.value,
-        text: o.text.trim(),
-        selected: o.selected
-      }))
-    ),
-    klickbara: [...document.querySelectorAll(
+
+  js <- "(function() {
+    function synligt(e) {
+      return e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+    }
+
+    // Samma 'hitta etikett'-logik som hittaEtikett() i inspelning.R's
+    // injicerade JS och js_hitta_via_etikett() har i skrapning.R - halls
+    // i synk for hand (se dessas dokumentation for bakgrund/varfor).
+    function hittaEtikett(el) {
+      if (!el) return '';
+      var aria = el.getAttribute('aria-label');
+      if (aria) return aria.trim();
+      if (el.id) {
+        var viaFor = document.querySelector('label[for=\"' + CSS.escape(el.id) + '\"]');
+        if (viaFor) return (viaFor.textContent || '').trim();
+      }
+      var inslutande = el.closest ? el.closest('label') : null;
+      if (inslutande) return (inslutande.textContent || '').trim();
+      var komponent = el.parentElement;
+      while (komponent && komponent.tagName &&
+             komponent.tagName.toLowerCase().indexOf('-') === -1) {
+        komponent = komponent.parentElement;
+      }
+      if (komponent) return (komponent.innerText || komponent.textContent || '').trim();
+      return '';
+    }
+
+    function antalForekomster(lista, falt) {
+      var antal = {};
+      lista.forEach(function(rad) {
+        var nyckel = rad[falt];
+        if (!nyckel) return;
+        antal[nyckel] = (antal[nyckel] || 0) + 1;
+      });
+      return antal;
+    }
+
+    var selectInfo = [...document.querySelectorAll('select')].map(function(s) {
+      return { el: s, id: s.id || s.name || '(utan id)', synlig: synligt(s), etikett: hittaEtikett(s) };
+    });
+    var selectEtikettAntal = antalForekomster(selectInfo, 'etikett');
+    var selects = selectInfo.flatMap(function(info) {
+      var dubblett = !!info.etikett && selectEtikettAntal[info.etikett] > 1;
+      return [...info.el.options].map(function(o) {
+        return {
+          select_id: info.id,
+          synlig: info.synlig,
+          etikett: info.etikett,
+          dubblett: dubblett,
+          multiple: info.el.multiple,
+          value: o.value,
+          text: o.text.trim(),
+          selected: o.selected
+        };
+      });
+    });
+
+    var klickbara = [...document.querySelectorAll(
       'a, button, input[type=button], input[type=submit], [onclick], div, span'
-    )].filter(e => {
+    )].filter(function(e) {
       if (['A','BUTTON','INPUT'].includes(e.tagName)) return true;
       // för div/span/generiska element: bara ta med om de verkar klickbara
       // (cursor: pointer är den vanligaste signalen på en icke-semantisk knapp)
       return e.hasAttribute('onclick') || getComputedStyle(e).cursor === 'pointer';
-    }).map(e => ({
-      id: e.id || '',
-      tag: e.tagName.toLowerCase(),
-      class: e.className || '',
-      href: e.getAttribute('href') || '',
-      text: (e.innerText || e.value || '').trim().slice(0, 60)
-    })).filter(e => (e.id !== '' || e.href !== '' || e.class !== '') && e.text !== ''),
-    inmatning: [...document.querySelectorAll(
+    }).map(function(e) {
+      return {
+        id: e.id || '',
+        tag: e.tagName.toLowerCase(),
+        class: e.className || '',
+        href: e.getAttribute('href') || '',
+        text: (e.innerText || e.value || '').trim().slice(0, 60),
+        synlig: synligt(e)
+      };
+    }).filter(function(e) {
+      return (e.id !== '' || e.href !== '' || e.class !== '') && e.text !== '';
+    });
+    var klickbaraTextAntal = antalForekomster(klickbara, 'text');
+    klickbara.forEach(function(e) {
+      e.dubblett = !!e.text && klickbaraTextAntal[e.text] > 1;
+    });
+
+    var inmatning = [...document.querySelectorAll(
       'input[type=text], input[type=checkbox], input[type=radio], textarea'
-    )].map(e => ({
-      id: e.id || '',
-      typ: e.type,
-      name: e.name || '',
-      value: e.value,
-      checked: e.checked
-    }))
-  })"
-  
-  jsonlite::fromJSON(kor_js(skrap, js))
+    )].map(function(e) {
+      return {
+        id: e.id || '',
+        typ: e.type,
+        name: e.name || '',
+        value: e.value,
+        checked: e.checked,
+        synlig: synligt(e),
+        etikett: hittaEtikett(e)
+      };
+    });
+    var inmatningEtikettAntal = antalForekomster(inmatning, 'etikett');
+    inmatning.forEach(function(e) {
+      e.dubblett = !!e.etikett && inmatningEtikettAntal[e.etikett] > 1;
+    });
+
+    return JSON.stringify({ selects: selects, klickbara: klickbara, inmatning: inmatning });
+  })()"
+
+  k <- jsonlite::fromJSON(kor_js(skrap, js))
+  if (length(k$selects) && nrow(k$selects)) {
+    k$selects$instabilt_id <- ar_instabil_identifierare(k$selects$select_id)
+  }
+  if (length(k$klickbara) && nrow(k$klickbara)) {
+    k$klickbara$instabilt_id <- ar_instabil_identifierare(k$klickbara$id)
+  }
+  if (length(k$inmatning) && nrow(k$inmatning)) {
+    k$inmatning$instabilt_id <- ar_instabil_identifierare(k$inmatning$id)
+  }
+  k
 }
 
 #' Skriv ut en kompakt översikt av sidans kontroller
 #'
 #' Som inspektera_kontroller(), men skriver en lättläst sammanfattning till
-#' konsolen istället för att returnera data.
+#' konsolen istället för att returnera data - inklusive varningar om
+#' synlighets-/id-/dubblettfallgroparna den upptäcker (se där).
 #'
 #' @param skrap Ett objekt skapat av starta_skrapsession().
 #' @param max_options Max antal options att visa per select-lista.
 #' @export
 visa_kontroller <- function(skrap, max_options = 10) {
   k <- inspektera_kontroller(skrap)
-  
+
   cat("=== SELECT-LISTOR ===\n")
   if (length(k$selects) && nrow(k$selects)) {
     for (id in unique(k$selects$select_id)) {
       opts <- k$selects[k$selects$select_id == id, ]
+      taggar <- paste0(
+        if (!isTRUE(opts$synlig[1])) " [DOLD]" else "",
+        if (isTRUE(opts$dubblett[1])) " [DUBBLETT - delar etikett med en annan select]" else "",
+        if (isTRUE(opts$instabilt_id[1])) " [INSTABILT ID]" else ""
+      )
       cat(sprintf(
-        "#%s (%s, %d alternativ)\n",
-        id, if (opts$multiple[1]) "flerval" else "enval", nrow(opts)
+        "#%s (%s, %d alternativ)%s\n",
+        id, if (opts$multiple[1]) "flerval" else "enval", nrow(opts), taggar
       ))
       visa <- utils::head(opts, max_options)
       cat(sprintf("   value=%-12s %s\n", visa$value, visa$text), sep = "")
@@ -953,14 +1054,37 @@ visa_kontroller <- function(skrap, max_options = 10) {
         cat("   ... och", nrow(opts) - max_options, "till\n")
       }
     }
+    if (any(k$selects$instabilt_id)) {
+      cat(
+        "\nOBS: minst ett select-id ser ramverksgenererat/instabilt ut ",
+        "(markerat [INSTABILT ID]) - lita inte på det mellan sidladdningar, ",
+        "använd valj_i_lista_via_etikett() istället.\n",
+        sep = ""
+      )
+    }
+    if (any(k$selects$dubblett)) {
+      cat(
+        "\nVARNING: flera select-listor delar samma etikett (markerade ",
+        "[DUBBLETT], troligen en dold mobil-/skrivbordskopia) - valj_i_lista() ",
+        "träffar annars tyst den FÖRSTA i dokumentordning, som kan vara den ",
+        "dolda. Använd synlig = TRUE.\n",
+        sep = ""
+      )
+    }
   }
-  
+
   cat("\n=== KLICKBARA ELEMENT (med id, href eller klass) ===\n")
   if (length(k$klickbara) && nrow(k$klickbara)) {
     med_ankare <- k$klickbara[k$klickbara$id != "" | k$klickbara$href != "" | k$klickbara$class != "", ]
-    cat(sprintf("<%s> #%-15s href=%-25s class=%-25s %s\n",
-                med_ankare$tag, med_ankare$id, med_ankare$href, med_ankare$class, med_ankare$text), sep = "")
-    
+    taggar <- paste0(
+      ifelse(med_ankare$synlig, "", " [DOLD]"),
+      ifelse(med_ankare$dubblett, " [DUBBLETT]", ""),
+      ifelse(med_ankare$instabilt_id, " [INSTABILT ID]", "")
+    )
+    cat(sprintf("<%s> #%-15s href=%-25s class=%-25s %s%s\n",
+                med_ankare$tag, med_ankare$id, med_ankare$href, med_ankare$class, med_ankare$text,
+                taggar), sep = "")
+
     saknar_id <- sum(med_ankare$id == "" & med_ankare$href != "")
     if (saknar_id > 0) {
       cat(sprintf(
@@ -968,7 +1092,7 @@ visa_kontroller <- function(skrap, max_options = 10) {
         saknar_id, med_ankare$href[med_ankare$id == "" & med_ankare$href != ""][1]
       ))
     }
-    
+
     saknar_id_och_href <- med_ankare[med_ankare$id == "" & med_ankare$href == "" & med_ankare$class != "", ]
     if (nrow(saknar_id_och_href) > 0) {
       cat(sprintf(
@@ -976,8 +1100,33 @@ visa_kontroller <- function(skrap, max_options = 10) {
         nrow(saknar_id_och_href), saknar_id_och_href$class[1], saknar_id_och_href$text[1], saknar_id_och_href$tag[1]
       ))
     }
+
+    if (any(med_ankare$instabilt_id)) {
+      cat(
+        "\nOBS: minst ett id bland de klickbara elementen (markerat ",
+        "[INSTABILT ID]) ser ramverksgenererat/instabilt ut - använd ",
+        "klicka_via_text() istället för klicka_via_id().\n",
+        sep = ""
+      )
+    }
+    if (any(med_ankare$dubblett)) {
+      cat(
+        "\nVARNING: minst två klickbara element (markerade [DUBBLETT]) har ",
+        "exakt samma synliga text - klicka_via_text() träffar annars tyst ",
+        "den FÖRSTA i dokumentordning. Skilj dem åt med klass_innehaller/nr.\n",
+        sep = ""
+      )
+    }
   }
-  
+
+  if (length(k$inmatning) && nrow(k$inmatning) && any(k$inmatning$dubblett)) {
+    cat(
+      "\nVARNING: minst två inmatningsfält delar samma etikett (troligen en ",
+      "dold mobil-/skrivbordskopia) - se kontroller$inmatning[kontroller$inmatning$dubblett, ].\n",
+      sep = ""
+    )
+  }
+
   invisible(k)
 }
 
