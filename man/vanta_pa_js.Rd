@@ -31,5 +31,17 @@ boolean.
 \examples{
 \dontrun{
 vanta_pa_js(skrap, "typeof AR !== 'undefined'")
+
+# Vänta tills ett specifikt element faktiskt är synligt (samma enkla
+# synlighetstest som synlig = TRUE använder i klicka_via_id()/
+# valj_i_lista() m.fl. - se js_synlig_villkor()) - t.ex. en dialog som
+# animeras in och inte kan klickas på förrän animationen är klar.
+vanta_pa_js(skrap, "
+  (function() {
+    var e = document.querySelector('app-export');
+    return !!e && e.getClientRects().length > 0 &&
+      getComputedStyle(e).visibility !== 'hidden';
+  })()
+")
 }
 }
