@@ -355,6 +355,59 @@ injicera_inspelning <- function(skrap) {
         return n;
       }
 
+      // Komponentbibliotek (Digi/Arbetsförmedlingens designsystem, men även
+      // andra Angular-/Stencil-baserade bibliotek) bygger ofta en knapp som
+      // ETT eget element (t.ex. <digi-button>) med en riktig <button> inuti,
+      // där klick-hanteraren registreras pa den inre knappen och VARIANTEN
+      // (primar/sekundar/osv.) kodas som en klass-token DAR, inte pa
+      // omslags-elementet. Ett klick kan landa pa omslaget sjalvt (om det har
+      // egen padding utanfor sjalva <button>-rektangeln) eller direkt pa
+      // knappen - i bada fallen vill vi spela in den RIKTIGA <button>-
+      // elementets klass/text, inte omslagets, eftersom det ar den som vid
+      // uppspelning faktiskt mottar klicket och bar variant-klassen.
+      function hittaInreKnapp(el) {
+        if (!el) return el;
+        var tag = el.tagName ? el.tagName.toLowerCase() : '';
+        if (tag === 'button') return el;
+        // Bara omslag med bindestreck i taggnamnet (webbkomponenter, t.ex.
+        // digi-button/app-export) raknas som 'omslag att leta vidare i' -
+        // en vanlig <div>/<span> som rakar INNEHALLA en knapp langre ner
+        // (t.ex. en hel verktygsrad) ska INTE omdirigeras hit, det skulle
+        // kunna traffa fel knapp.
+        if (tag.indexOf('-') !== -1 && el.querySelector) {
+          var inre = el.querySelector('button');
+          if (inre) return inre;
+        }
+        return el;
+      }
+
+      // Extraherar variant-token:en (t.ex. 'variation-primary') ur ett
+      // klassnamn, om nagon finns - se klicka_via_text()s klass_innehaller
+      // i skrapning.R. Samma monster (medvetet hallet i synk for hand)
+      // anvands har som dar.
+      function variantKlass(klass) {
+        if (!klass) return null;
+        var m = /variation-[a-zA-Z0-9-]+/.exec(klass);
+        return m ? m[0] : null;
+      }
+
+      // Som textAntal(), men kraver OCKSA att variant-klassen matchar - ratt
+      // rakneverktyg for att avgora om text + variant tillsammans racker for
+      // att peka ut ETT element, aven nar texten ensam (textAntal()) ar en
+      // dubblett (t.ex. tva 'Ladda ner tabell'-knappar som bara skiljer sig
+      // at i variant-klassen - se buggrapportens fall #3).
+      function textVariantAntal(text, variantKlass) {
+        if (!text || !variantKlass) return -1;
+        var n = 0;
+        document.querySelectorAll(
+          'a, button, input, select, textarea, label, div, span, li, td, th, [role]'
+        ).forEach(function(e) {
+          var klass = e.className && typeof e.className === 'string' ? e.className : '';
+          if ((e.textContent || '').trim() === text && klass.indexOf(variantKlass) !== -1) n++;
+        });
+        return n;
+      }
+
       // Gissar om ett klick sannolikt triggar en nedladdning. Två vägar:
       // 1. Säkrast: en länk med ett uttryckligt download-attribut, eller en
       //    href som pekar på en vanlig filtyp.
@@ -455,6 +508,7 @@ injicera_inspelning <- function(skrap) {
         // dess egen text.
         var etikettFalt = (tag === 'select' || tag === 'input' || tag === 'textarea');
         var etikett = etikettFalt ? hittaEtikett(el) : '';
+        var variant = variantKlass(klass);
         return {
           tag: tag,
           id: el.id || null,
@@ -472,6 +526,8 @@ injicera_inspelning <- function(skrap) {
           sokvag: sokvag(el),
           text_antal: textAntal(text),
           klass_text_antal: klassTextAntal(klass, text, tag),
+          variant_klass: variant,
+          text_variant_antal: variant ? textVariantAntal(text, variant) : -1,
           aria_label: aria,
           aria_label_antal: ariaAntal(aria),
           etikett: etikett || null,
@@ -588,6 +644,16 @@ injicera_inspelning <- function(skrap) {
         }
         if (!el || el === document.body || el === document.documentElement) return;
 
+        // Landar klicket pa ett komponentomslag (t.ex. <digi-button>,
+        // <app-export> - bindestreck i taggnamnet) som sjalvt saknar en
+        // meningsfull klass men har en riktig <button> inuti sig: sikta pa
+        // den inre knappen istallet. Den ar bade den som faktiskt tar emot
+        // klicket vid uppspelning OCH den som bar variant-klassen
+        // (t.ex. digi-button--variation-primary) - se variantKlass()/
+        // text_variant_antal i beskriv() och klicka_via_text()s
+        // klass_innehaller i skrapning.R.
+        el = hittaInreKnapp(el);
+
         spara(Object.assign(
           { hantelse: 'click', tid: Date.now() }, beskriv(el)
         ));
@@ -681,6 +747,7 @@ lasa_av_inspelning <- function(skrap) {
       namn = character(), typ = character(), varde = character(),
       vald_text = character(), iframe = character(), sokvag = character(),
       text_antal = double(), klass_text_antal = double(),
+      variant_klass = character(), text_variant_antal = double(),
       aria_label = character(), aria_label_antal = double(),
       etikett = character(), etikett_antal = double(),
       title = character(), title_antal = double(),
@@ -696,6 +763,7 @@ lasa_av_inspelning <- function(skrap) {
       namn = character(), typ = character(), varde = character(),
       vald_text = character(), iframe = character(), sokvag = character(),
       text_antal = double(), klass_text_antal = double(),
+      variant_klass = character(), text_variant_antal = double(),
       aria_label = character(), aria_label_antal = double(),
       etikett = character(), etikett_antal = double(),
       title = character(), title_antal = double(),
@@ -721,6 +789,8 @@ lasa_av_inspelning <- function(skrap) {
       sokvag = h$sokvag %||% NA_character_,
       text_antal = h$text_antal %||% NA_real_,
       klass_text_antal = h$klass_text_antal %||% NA_real_,
+      variant_klass = h$variant_klass %||% NA_character_,
+      text_variant_antal = h$text_variant_antal %||% NA_real_,
       aria_label = h$aria_label %||% NA_character_,
       aria_label_antal = h$aria_label_antal %||% NA_real_,
       etikett = h$etikett %||% NA_character_,
@@ -920,6 +990,12 @@ generera_rad <- function(rad) {
       if (identical(kandidat$typ, "text")) {
         return(sprintf('list(typ = "text", text = "%s")', aria_stad(kandidat$text)))
       }
+      if (identical(kandidat$typ, "text_variant")) {
+        return(sprintf(
+          'list(typ = "text_variant", text = "%s", klass_innehaller = "%s")',
+          aria_stad(kandidat$text), aria_stad(kandidat$klass_innehaller)
+        ))
+      }
       sprintf(
         'list(typ = "klass_text", klass = "%s", text = "%s", tag = "%s")',
         aria_stad(kandidat$klass), aria_stad(kandidat$text), kandidat$tag
@@ -935,6 +1011,11 @@ generera_rad <- function(rad) {
         sprintf("klicka_via_id(skrap, '%s'%s)", aria_stad(kandidat$css), ifr)
       } else if (identical(kandidat$typ, "text")) {
         sprintf('klicka_via_text(skrap, "%s"%s)', aria_stad(kandidat$text), ifr)
+      } else if (identical(kandidat$typ, "text_variant")) {
+        sprintf(
+          'klicka_via_text(skrap, "%s", synlig = TRUE, klass_innehaller = "%s"%s)',
+          aria_stad(kandidat$text), aria_stad(kandidat$klass_innehaller), ifr
+        )
       } else {
         sprintf(
           'klicka_via_klass_och_text(skrap, klass = "%s", text = "%s", tag = "%s"%s)',
@@ -995,6 +1076,20 @@ generera_rad <- function(rad) {
     if (!is.na(rad$text) && nzchar(rad$text) &&
         !is.na(rad$text_antal) && rad$text_antal == 1) {
       kandidater[[length(kandidater) + 1]] <- list(typ = "text", text = rad$text)
+    }
+    # Texten ensam racker INTE (flera element delar den, t.ex. en primar
+    # och en sekundar knapp med samma text i en komponent som digi-button) -
+    # men delar de INTE ocksa variant-klassen (hittaInreKnapp()/
+    # variantKlass() i injicera_inspelning()) racker text + variant
+    # tillsammans for att peka ut ETT element, bland de synliga (se
+    # buggrapportens fall #3 och klicka_via_text()s klass_innehaller).
+    if (!is.na(rad$text) && nzchar(rad$text) &&
+        !is.na(rad$text_antal) && rad$text_antal > 1 &&
+        !is.na(rad$variant_klass) && nzchar(rad$variant_klass) &&
+        !is.na(rad$text_variant_antal) && rad$text_variant_antal == 1) {
+      kandidater[[length(kandidater) + 1]] <- list(
+        typ = "text_variant", text = rad$text, klass_innehaller = rad$variant_klass
+      )
     }
     if (!is.na(klass_stadad) && !is.na(rad$text) && nzchar(rad$text) &&
         !is.na(rad$klass_text_antal) && rad$klass_text_antal == 1) {
@@ -1801,6 +1896,7 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
         namn = character(), typ = character(), varde = character(),
         vald_text = character(), iframe = character(), sokvag = character(),
         text_antal = double(), klass_text_antal = double(),
+        variant_klass = character(), text_variant_antal = double(),
         aria_label = character(), aria_label_antal = double(),
         etikett = character(), etikett_antal = double(),
         title = character(), title_antal = double(),
