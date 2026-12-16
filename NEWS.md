@@ -1,3 +1,14 @@
+# skrapa 0.17.1
+
+- `generera_rad()` (klick-grenen): sökvägs-kandidater (DOM-position,
+  redan markerade "bräckligt, verifiera") trimmas nu till bara den
+  NÄRMASTE nivån när en pålitligare kandidat (id/aria-label/title/
+  text/klass+text) redan finns i listan, istället för att lägga till
+  alla förälder-nivåer ovillkorligt. Minskar antalet rader i
+  genererade `klicka_robust()`-anrop utan att röra robustheten hos
+  id/etikett/text-baserade kandidater. Är sökväg den ENDA strategin
+  (inga andra kandidater) behålls hela kedjan precis som förut.
+
 # skrapa 0.17.0
 
 Den här versionen samlar en genomgripande revision av paketets

@@ -882,7 +882,13 @@ kryssruta_kommentar <- function() {
 #' bara för att det var unikt just då (t.ex. ett löpnummer som byts ut
 #' vid varje omritning på en del Qlik-baserade sidor) - de längre,
 #' fjärmare kandidaterna finns med som en ärlig chans att ändå hitta
-#' elementet vid en senare körning. Finns bara EN
+#' elementet vid en senare körning OM sökväg är den enda strategin.
+#' Finns redan minst en kandidat av en pålitligare typ ovan (id/
+#' aria-label/title/text/klass+text) behålls bara den NÄRMASTE
+#' sökvägsnivån som ett sista skyddsnät - sökväg är redan den minst
+#' tillförlitliga typen, så fler nivåer på toppen av en redan
+#' bekräftat unik id/etikett/text-kandidat lägger bara på rader utan
+#' att tillföra nämnvärd extra säkerhet. Finns bara EN
 #' kandidat genereras en enkel, fristående rad
 #' (klicka_via_id()/klicka_via_text()/klicka_via_klass_och_text()).
 #' Finns FLERA genereras istället en klicka_robust()-rad som provar dem i
@@ -1137,7 +1143,24 @@ generera_rad <- function(rad) {
         typ = "klass_text", klass = forsta_klass, text = rad$text, tag = rad$tag
       )
     }
-    for (sv in alla_sokvagar(rad$sokvag)) {
+    # Sökväg ar redan markt "brackligt" nedan - den minst tillforlitliga
+    # kandidattypen (vilken DOM-forandring som helst kan forstora den,
+    # till skillnad fran id/etikett/text som bara bryts av att just DEN
+    # attributet andras). Finns det redan minst en kandidat av en
+    # palitligare typ (id/aria-label/title/text/text_variant/klass_text)
+    # racker det med NARMASTE sokvagsnivan som ett sista skyddsnat -
+    # alla_sokvagar()s ovriga, langre bort liggande nivaer lagger bara
+    # pa fler rader utan att i praktiken tillfora nagon extra sakerhet
+    # (de rakar sallan vara mer stabila an en redan bekraftat unik
+    # id/etikett/text-kandidat). Ar sokvag DAREMOT den ENDA strategin
+    # (inga andra kandidater alls) behalls hela kedjan som forut - da ar
+    # den langre bort liggande, mer varaktiga fororaldern den enda arliga
+    # chansen att andra radda klicket om den narmaste sokvagen inte racker.
+    sokvagar <- alla_sokvagar(rad$sokvag)
+    if (length(kandidater) > 0 && length(sokvagar) > 1) {
+      sokvagar <- sokvagar[1]
+    }
+    for (sv in sokvagar) {
       kandidater[[length(kandidater) + 1]] <- list(
         typ = "css", css = sv,
         varning = sprintf("sökväg via DOM-position (tag=%s) - bräckligt, verifiera", rad$tag)

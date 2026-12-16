@@ -313,3 +313,57 @@ test_that("kryssruta_via_etikett anvands INTE om markerad saknas (aldre inspelni
   expect_false(grepl("kryssruta_via_etikett", kod, fixed = TRUE))
   expect_match(kod, "#stabilt-id", fixed = TRUE)
 })
+
+antal_kandidater <- function(kod) {
+  lengths(regmatches(kod, gregexpr("list(typ = ", kod, fixed = TRUE)))
+}
+
+test_that("bara narmaste sokvagsnivan behalls nar en palitligare kandidat redan finns", {
+  rad <- bygg_rad(
+    id = "visa-knapp", id_antal = 1,
+    sokvag = paste(
+      "#forsta-sidan > div:nth-of-type(1)",
+      "#andra-sidan > div:nth-of-type(2)",
+      "#tredje-sidan > div:nth-of-type(3)",
+      sep = "\n"
+    )
+  )
+  kod <- generera_rad(rad)
+  expect_identical(antal_kandidater(kod), 2L)
+  expect_match(kod, "#visa-knapp", fixed = TRUE)
+  expect_match(kod, "#forsta-sidan", fixed = TRUE)
+  expect_false(grepl("#andra-sidan", kod, fixed = TRUE))
+  expect_false(grepl("#tredje-sidan", kod, fixed = TRUE))
+})
+
+test_that("samma trimning galler nar aria-label (inte id) ar den palitligare kandidaten", {
+  rad <- bygg_rad(
+    aria_label = "Stang dialogen", aria_label_antal = 1,
+    sokvag = paste(
+      "#forsta-sidan > button:nth-of-type(1)",
+      "#andra-sidan > button:nth-of-type(2)",
+      sep = "\n"
+    )
+  )
+  kod <- generera_rad(rad)
+  expect_identical(antal_kandidater(kod), 2L)
+  expect_match(kod, "Stang dialogen", fixed = TRUE)
+  expect_match(kod, "#forsta-sidan", fixed = TRUE)
+  expect_false(grepl("#andra-sidan", kod, fixed = TRUE))
+})
+
+test_that("hela sokvagskedjan behalls oforandrad nar sokvag ar enda strategin", {
+  rad <- bygg_rad(
+    sokvag = paste(
+      "#forsta-sidan > div:nth-of-type(1)",
+      "#andra-sidan > div:nth-of-type(2)",
+      "#tredje-sidan > div:nth-of-type(3)",
+      sep = "\n"
+    )
+  )
+  kod <- generera_rad(rad)
+  expect_identical(antal_kandidater(kod), 3L)
+  expect_match(kod, "#forsta-sidan", fixed = TRUE)
+  expect_match(kod, "#andra-sidan", fixed = TRUE)
+  expect_match(kod, "#tredje-sidan", fixed = TRUE)
+})
