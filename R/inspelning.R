@@ -522,6 +522,15 @@ injicera_inspelning <- function(skrap) {
                    ? el.value : null,
           vald_text: (tag === 'select' && el.selectedIndex >= 0)
                    ? el.options[el.selectedIndex].text : null,
+          // el.checked ar redan det NYA tillstandet har - webblasaren
+          // vaxlar en kryssrutas/radioknapps .checked som en del av sina
+          // aktiveringssteg INNAN click-handelsen overhuvudtaget avfyras,
+          // sa aven denna fangstbara (capture-fas) handlerare ser det
+          // redan vaxlade varde. null for allt annat an just
+          // checkbox/radio-input, sa generera_rad() kan skilja 'okand'
+          // fran ett faktiskt FALSE.
+          markerad: (tag === 'input' && (el.type === 'checkbox' || el.type === 'radio'))
+                   ? el.checked : null,
           iframe: iframeSel,
           sokvag: sokvag(el),
           text_antal: textAntal(text),
@@ -751,7 +760,7 @@ lasa_av_inspelning <- function(skrap) {
       aria_label = character(), aria_label_antal = double(),
       etikett = character(), etikett_antal = double(),
       title = character(), title_antal = double(),
-      href = character(), nedladdning = logical()
+      href = character(), nedladdning = logical(), markerad = logical()
     ))
   }
 
@@ -767,7 +776,7 @@ lasa_av_inspelning <- function(skrap) {
       aria_label = character(), aria_label_antal = double(),
       etikett = character(), etikett_antal = double(),
       title = character(), title_antal = double(),
-      href = character(), nedladdning = logical()
+      href = character(), nedladdning = logical(), markerad = logical()
     ))
   }
 
@@ -798,7 +807,8 @@ lasa_av_inspelning <- function(skrap) {
       title = h$title %||% NA_character_,
       title_antal = h$title_antal %||% NA_real_,
       href = h$href %||% NA_character_,
-      nedladdning = h$nedladdning %||% FALSE
+      nedladdning = h$nedladdning %||% FALSE,
+      markerad = h$markerad %||% NA
     )
   })
 }
@@ -879,7 +889,11 @@ kryssruta_kommentar <- function() {
 #' tur och ordning vid körning - se klicka_robust() för hur man senare
 #' trimmar bort kandidater som visar sig onödiga. Svelte-typ
 #' "scoped"-klasser (t.ex. "svelte-zhv9wr") filtreras bort eftersom de är
-#' instabila mellan builds.
+#' instabila mellan builds. Ett klick på en kryssruta/radioknapp utan
+#' användbart id men med en unik synlig etikett genererar istället en
+#' egen `kryssruta_via_etikett()`-rad (sätter `.checked` direkt mot
+#' etiketten, precis som `valj_i_lista_via_etikett()`/
+#' `textruta_via_etikett()` gör för select-/textfält).
 #'
 #' @param rad En rad (som lista) från lasa_av_inspelning().
 #' @return En textrad med R-kod, eller NA om händelsen ska hoppas över.
@@ -975,6 +989,31 @@ generera_rad <- function(rad) {
   if (rad$hantelse == "click") {
     klass_stadad <- stad_klass(rad$klass)
     ifr <- iframe_arg(rad$iframe)
+
+    # Kryssrutor/radioknappar: ett klick utan ett anvandbart id (se
+    # id_status() ovan) men med en unik synlig etikett genererar en
+    # kryssruta_via_etikett()-rad istallet for att falla igenom till det
+    # generiska klick-kandidat-flodet nedan - den satter .checked direkt
+    # mot ETIKETTEN (precis som valj_i_lista_via_etikett()/
+    # textruta_via_etikett() gor for select-/textfalt), och racker darfor
+    # som en EGEN, fristaende rad; den vanliga klick-genereringen anvands
+    # fortfarande om id:t gar att lita pa, eller om etiketten saknas/
+    # delas av flera kontroller. rad$markerad (el.checked precis efter
+    # klicket, se beskriv() i injicera_inspelning()) maste vara kant -
+    # saknas kolumnen helt (en inspelning fran en aldre paketversion)
+    # faller det tillbaka pa det generiska flodet, som innan.
+    if (!is.na(rad$typ) && rad$typ %in% c("checkbox", "radio") &&
+        !is.null(rad$markerad) && !is.na(rad$markerad)) {
+      id <- id_status(rad)
+      if (!id$anvandbart && !is.na(rad$etikett) && nzchar(rad$etikett) &&
+          !is.na(rad$etikett_antal) && rad$etikett_antal == 1) {
+        markerad_kod <- if (isTRUE(rad$markerad)) "TRUE" else "FALSE"
+        return(sprintf(
+          'kryssruta_via_etikett(skrap, "%s", %s%s)  # OBS: vald via etikett - id saknas/är instabilt/är en odetekterad dubblett, verifiera',
+          aria_stad(rad$etikett), markerad_kod, ifr
+        ))
+      }
+    }
 
     # Bygg textrepresentationen av EN kandidat for infogning i en
     # klicka_robust(skrap, list(...))-rad. Alla fria vardne (css/text/klass)
@@ -1900,7 +1939,7 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
         aria_label = character(), aria_label_antal = double(),
         etikett = character(), etikett_antal = double(),
         title = character(), title_antal = double(),
-        href = character(), nedladdning = logical(),
+        href = character(), nedladdning = logical(), markerad = logical(),
         nedladdning_bekraftad = logical()
       )
     )
@@ -2013,7 +2052,7 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
     
     output$logg_tabell <- shiny::renderUI({
       df <- handelser() |>
-        dplyr::select(hantelse, tag, id, klass, text, aria_label, etikett, title, vald_text, varde, iframe, sokvag)
+        dplyr::select(hantelse, tag, id, klass, text, aria_label, etikett, title, vald_text, varde, markerad, iframe, sokvag)
       if (nrow(df) == 0) return(shiny::tags$em("Inga händelser inspelade ännu."))
       
       kolumner <- names(df)

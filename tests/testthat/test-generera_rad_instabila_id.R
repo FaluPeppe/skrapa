@@ -11,7 +11,7 @@ bygg_rad <- function(...) {
     aria_label = NA_character_, aria_label_antal = NA_real_,
     etikett = NA_character_, etikett_antal = NA_real_, title = NA_character_,
     title_antal = NA_real_, href = NA_character_, nedladdning = FALSE,
-    nedladdning_bekraftad = NA
+    nedladdning_bekraftad = NA, markerad = NA
   )
   utils::modifyList(bas, list(...))
 }
@@ -252,4 +252,64 @@ test_that("beskriv_kandidat() for text_variant ger en begriplig beskrivning", {
   )
   expect_match(beskrivning, "Ladda ner tabell", fixed = TRUE)
   expect_match(beskrivning, "variation-primary", fixed = TRUE)
+})
+
+test_that("klick pa en kryssruta utan anvandbart id men med unik etikett anvander kryssruta_via_etikett(TRUE)", {
+  rad <- bygg_rad(
+    tag = "input", typ = "checkbox", markerad = TRUE,
+    id = "mat-mdc-checkbox-14", id_antal = 1,
+    etikett = "Jag godkanner villkoren", etikett_antal = 1
+  )
+  kod <- generera_rad(rad)
+  expect_identical(
+    kod,
+    'kryssruta_via_etikett(skrap, "Jag godkanner villkoren", TRUE)  # OBS: vald via etikett - id saknas/är instabilt/är en odetekterad dubblett, verifiera'
+  )
+})
+
+test_that("klick pa en radioknapp utan anvandbart id men med unik etikett anvander kryssruta_via_etikett(FALSE)", {
+  rad <- bygg_rad(
+    tag = "input", typ = "radio", markerad = FALSE,
+    sokvag = "#stabilt-id > input:nth-of-type(1)",
+    etikett = "Nej tack", etikett_antal = 1
+  )
+  kod <- generera_rad(rad)
+  expect_identical(
+    kod,
+    'kryssruta_via_etikett(skrap, "Nej tack", FALSE)  # OBS: vald via etikett - id saknas/är instabilt/är en odetekterad dubblett, verifiera'
+  )
+})
+
+test_that("kryssruta_via_etikett anvands INTE om id:t gar att lita pa - faller tillbaka pa vanligt klick", {
+  rad <- bygg_rad(
+    tag = "input", typ = "checkbox", markerad = TRUE,
+    id = "godkann-villkor", id_antal = 1,
+    etikett = "Jag godkanner villkoren", etikett_antal = 1
+  )
+  kod <- generera_rad(rad)
+  expect_identical(kod, "klicka_via_id(skrap, '#godkann-villkor')")
+})
+
+test_that("kryssruta_via_etikett anvands INTE om etiketten delas av flera kontroller", {
+  rad <- bygg_rad(
+    tag = "input", typ = "checkbox", markerad = TRUE,
+    id = "digi-form-checkbox-9fa2", id_antal = 1,
+    sokvag = "#stabilt-id > input:nth-of-type(1)",
+    etikett = "Jag godkanner villkoren", etikett_antal = 2
+  )
+  kod <- generera_rad(rad)
+  expect_false(grepl("kryssruta_via_etikett", kod, fixed = TRUE))
+  expect_match(kod, "#stabilt-id", fixed = TRUE)
+})
+
+test_that("kryssruta_via_etikett anvands INTE om markerad saknas (aldre inspelning utan kolumnen)", {
+  rad <- bygg_rad(
+    tag = "input", typ = "checkbox", markerad = NA,
+    id = "digi-form-checkbox-9fa2", id_antal = 1,
+    sokvag = "#stabilt-id > input:nth-of-type(1)",
+    etikett = "Jag godkanner villkoren", etikett_antal = 1
+  )
+  kod <- generera_rad(rad)
+  expect_false(grepl("kryssruta_via_etikett", kod, fixed = TRUE))
+  expect_match(kod, "#stabilt-id", fixed = TRUE)
 })

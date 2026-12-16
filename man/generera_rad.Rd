@@ -36,5 +36,9 @@ Finns FLERA genereras istället en klicka_robust()-rad som provar dem i
 tur och ordning vid körning - se klicka_robust() för hur man senare
 trimmar bort kandidater som visar sig onödiga. Svelte-typ
 "scoped"-klasser (t.ex. "svelte-zhv9wr") filtreras bort eftersom de är
-instabila mellan builds.
+instabila mellan builds. Ett klick på en kryssruta/radioknapp utan
+användbart id men med en unik synlig etikett genererar istället en
+egen \code{kryssruta_via_etikett()}-rad (sätter \code{.checked} direkt mot
+etiketten, precis som \code{valj_i_lista_via_etikett()}/
+\code{textruta_via_etikett()} gör för select-/textfält).
 }
