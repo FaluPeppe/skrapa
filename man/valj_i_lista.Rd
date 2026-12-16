@@ -12,8 +12,9 @@ valj_i_lista(skrap, css, value, iframe = NULL, timeout_finns = 10, synlig = FALS
 \item{css}{CSS-selektor för \verb{<select>}-elementet, t.ex. "select#AR"
 eller \code{select[name='categories']}.}
 
-\item{value}{Value-attributet för det alternativ som ska väljas (se
-hamta_select_options()/hamta_select_varden() för att lista värden).}
+\item{value}{Value-attributet för alternativet som ska väljas, ELLER
+dess synliga text (skiftlägesokänsligt) - se hamta_select_options()/
+hamta_select_varden() för att lista giltiga värden/texter.}
 
 \item{iframe}{Valfri CSS-selektor till ett iframe elementet ligger i.}
 
@@ -29,7 +30,9 @@ faktiskt är synlig istället för alltid den första i dokumentordning
 själva valet. Default FALSE (oförändrat beteende).}
 }
 \value{
-Inget (osynligt TRUE). Kastar fel om ingen match hittas.
+Inget (osynligt TRUE). Kastar fel om ingen match hittas, eller
+om listans värde efter change/input-eventet inte blev det förväntade
+(t.ex. om sidans egen logik återställer valet).
 }
 \description{
 Som valj_option_utan_event(), men triggar även change- och input-event
@@ -40,8 +43,19 @@ Förstahandsvalet är annars selenider::elem_select(), men den kan i vissa
 fall krascha internt (SyntaxError) beroende på hur selectorn ser ut -
 då är den här funktionen ett fungerande alternativ.
 }
+\details{
+\code{value} matchas mot alternativens \code{value}-attribut ELLER deras synliga
+text, skiftlägesokänsligt (värde-matchning provas först). Matchar inget
+alternativ kastas ett fel med listan på giltiga värden/texter, istället
+för att som tidigare tyst gå igenom utan att faktiskt ändra något.
+Funktionen läser också tillbaka \code{select.value} efter att change/input
+skickats och kastar fel om det inte blev det förväntade - t.ex. om
+sidans egen kod återställer valet.
+}
 \examples{
 \dontrun{
 valj_i_lista(skrap, "select[name='categories']", "19.4665efe718412b3921e1d45")
+# funkar aven med den synliga texten istallet for value-attributet:
+valj_i_lista(skrap, "#format", "CSV")
 }
 }

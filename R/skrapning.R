@@ -1700,11 +1700,20 @@ valj_option_utan_event <- function(skrap, css, value, iframe = NULL, synlig = FA
 #' fall krascha internt (SyntaxError) beroende på hur selectorn ser ut -
 #' då är den här funktionen ett fungerande alternativ.
 #'
+#' `value` matchas mot alternativens `value`-attribut ELLER deras synliga
+#' text, skiftlägesokänsligt (värde-matchning provas först). Matchar inget
+#' alternativ kastas ett fel med listan på giltiga värden/texter, istället
+#' för att som tidigare tyst gå igenom utan att faktiskt ändra något.
+#' Funktionen läser också tillbaka `select.value` efter att change/input
+#' skickats och kastar fel om det inte blev det förväntade - t.ex. om
+#' sidans egen kod återställer valet.
+#'
 #' @param skrap Ett objekt skapat av starta_skrapsession().
 #' @param css CSS-selektor för `<select>`-elementet, t.ex. "select#AR"
 #'   eller `select[name='categories']`.
-#' @param value Value-attributet för det alternativ som ska väljas (se
-#'   hamta_select_options()/hamta_select_varden() för att lista värden).
+#' @param value Value-attributet för alternativet som ska väljas, ELLER
+#'   dess synliga text (skiftlägesokänsligt) - se hamta_select_options()/
+#'   hamta_select_varden() för att lista giltiga värden/texter.
 #' @param iframe Valfri CSS-selektor till ett iframe elementet ligger i.
 #' @param timeout_finns Max antal sekunder att vänta på att select-listan
 #'   dyker upp i DOM:en innan funktionen ger upp (t.ex. om den renderas in
@@ -1716,11 +1725,15 @@ valj_option_utan_event <- function(skrap, css, value, iframe = NULL, synlig = FA
 #'   - se `js_synlig_villkor()`. Gäller både väntan (`timeout_finns`) och
 #'   själva valet. Default FALSE (oförändrat beteende).
 #'
-#' @return Inget (osynligt TRUE). Kastar fel om ingen match hittas.
+#' @return Inget (osynligt TRUE). Kastar fel om ingen match hittas, eller
+#'   om listans värde efter change/input-eventet inte blev det förväntade
+#'   (t.ex. om sidans egen logik återställer valet).
 #'
 #' @examples
 #' \dontrun{
 #' valj_i_lista(skrap, "select[name='categories']", "19.4665efe718412b3921e1d45")
+#' # funkar aven med den synliga texten istallet for value-attributet:
+#' valj_i_lista(skrap, "#format", "CSV")
 #' }
 #' @export
 valj_i_lista <- function(skrap, css, value, iframe = NULL, timeout_finns = 10,
@@ -1743,21 +1756,61 @@ valj_i_lista <- function(skrap, css, value, iframe = NULL, timeout_finns = 10,
     "(function(){
        %s
        var sel = %s;
-       if (!sel) return false;
-       sel.value = %s;
+       if (!sel) return 'ELEMENT_SAKNAS';
+       var sokt = %s;
+       var soktLower = String(sokt).toLowerCase();
+       var matchning = null;
+       for (var i = 0; i < sel.options.length; i++) {
+         if (String(sel.options[i].value).toLowerCase() === soktLower) {
+           matchning = sel.options[i].value;
+           break;
+         }
+       }
+       if (matchning === null) {
+         for (var j = 0; j < sel.options.length; j++) {
+           if (sel.options[j].text.trim().toLowerCase() === soktLower) {
+             matchning = sel.options[j].value;
+             break;
+           }
+         }
+       }
+       if (matchning === null) {
+         return 'INGEN_MATCH:' + JSON.stringify(
+           [...sel.options].map(o => ({value: o.value, text: o.text.trim()}))
+         );
+       }
+       sel.value = matchning;
        sel.dispatchEvent(new Event('change', { bubbles: true }));
        sel.dispatchEvent(new Event('input', { bubbles: true }));
-       return true;
+       return (sel.value === matchning) ? 'OK' : ('VERIFIERING_MISSLYCKADES:' + sel.value);
      })()",
     bygg_dokument_js(iframe),
     js_hitta_element("dok", jsonlite::toJSON(css, auto_unbox = TRUE), synlig),
-    jsonlite::toJSON(value, auto_unbox = TRUE)
+    jsonlite::toJSON(as.character(value), auto_unbox = TRUE)
   )
-  
-  hittad <- kor_js(skrap, js)
-  kontrollera_iframe_svar(hittad)
-  if (!isTRUE(hittad)) {
+
+  resultat <- kor_js(skrap, js)
+  kontrollera_iframe_svar(resultat)
+  if (identical(resultat, "ELEMENT_SAKNAS")) {
     stop("Hittade ingen select-lista som matchar: ", css)
+  }
+  if (is.character(resultat) && startsWith(resultat, "INGEN_MATCH:")) {
+    alternativ <- jsonlite::fromJSON(sub("^INGEN_MATCH:", "", resultat))
+    giltiga <- paste0(
+      '"', alternativ$value, '" (text: "', alternativ$text, '")',
+      collapse = ", "
+    )
+    stop(
+      "Hittade inget alternativ i ", css, " vars varde eller text matchar \"",
+      value, "\" (skiftlagesokansligt). Giltiga alternativ: ", giltiga
+    )
+  }
+  if (is.character(resultat) && startsWith(resultat, "VERIFIERING_MISSLYCKADES:")) {
+    stop(
+      "Forsokte valja \"", value, "\" i ", css, ", men listans varde blev \"",
+      sub("^VERIFIERING_MISSLYCKADES:", "", resultat), "\" istallet - ",
+      "sidan har troligen egen logik som andrar valet efter change-eventet."
+    )
   }
   invisible(TRUE)
 }
