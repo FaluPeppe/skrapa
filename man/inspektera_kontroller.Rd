@@ -11,14 +11,34 @@ inspektera_kontroller(skrap)
 }
 \value{
 En lista med tre data.frames: selects (en rad per option, med
-select_id, multiple, value, text, selected), klickbara (id, tag, text)
-och inmatning (id, typ, name, value, checked).
+select_id, synlig, etikett, dubblett, instabilt_id, multiple, value,
+text, selected), klickbara (id, tag, class, href, text, synlig,
+dubblett, instabilt_id) och inmatning (id, typ, name, value, checked,
+synlig, etikett, dubblett, instabilt_id).
 }
 \description{
 Läser av sidans select-listor (med alla options), klickbara element
 (länkar och knappar) samt inmatningsfält (text, checkbox, radio).
 Ovärderlig när man bygger ett nytt skrapskript: öppna sidan, kör denna,
 och du ser exakt vilka id:n, values och texter du ska styra mot.
+}
+\details{
+Upptäcker också, direkt i kartläggningen istället för som tysta fel
+längre fram, de tre vanligaste fallgroparna på sidor med
+komponentbibliotek (Angular/Digi, Stencil, SiteVision m.fl.):
+\itemize{
+\item \strong{\code{synlig}}: om elementet (eller för en option, dess \verb{<select>}) är
+synligt (\code{getClientRects().length > 0} och inte \code{visibility: hidden}).
+En dold kopia (se \code{dubblett} nedan) går annars igenom tyst utan effekt.
+\item \strong{\code{instabilt_id}}: om \code{id} matchar ett känt ramverksgenererat mönster
+(se \code{ar_instabil_identifierare()} i \code{inspelning.R}) och alltså byts
+mellan sidladdningar - ett sådant id ska man inte bygga ett skript
+kring, även om det råkar vara unikt just nu.
+\item \strong{\code{dubblett}}: om flera element (select/klickbart element/
+inmatningsfält) delar exakt samma synliga etikett/text - typiskt en
+dold mobil-/skrivbordskopia av samma formulär, eller två knappar med
+samma text (t.ex. en primär och en sekundär "Ladda ner"-knapp).
+}
 }
 \examples{
 \dontrun{
@@ -27,5 +47,6 @@ selenider::open_url("https://exempel.se", session = skrap$session)
 kontroller <- inspektera_kontroller(skrap)
 kontroller$selects     # alla dropdowns och deras alternativ
 kontroller$klickbara   # alla länkar och knappar
+kontroller$selects[kontroller$selects$dubblett, ]  # dolda kopior?
 }
 }

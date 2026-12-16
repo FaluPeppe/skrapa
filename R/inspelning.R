@@ -328,6 +328,33 @@ injicera_inspelning <- function(skrap) {
         return n;
       }
 
+      // Samma synlighetsdefinition som js_synlig_villkor()/js_hitta_element()
+      // i skrapning.R (hallen i synk for hand): getClientRects().length > 0
+      // (missar aven position:fixed-element, till skillnad fran offsetParent)
+      // och inte explicit visibility: hidden.
+      function synligt(e) {
+        return e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+      }
+
+      // Som idAntal(), men raknar bara de traffarna som faktiskt ar SYNLIGA
+      // just nu. Loser den vanligaste orsaken till att ett id som id_antal
+      // visar som en dubblett andå gar att lita pa: en sida med en dold
+      // mobil-/skrivbordskopia (eller en dold export-/dialogruta) som delar
+      // id med sin synliga motsvarighet - id_antal blir da 2, men
+      // id_antal_synligt blir 1, och generera_rad() kan generera en
+      // synlig = TRUE-rad som sakert traffar ratt kopia istallet for att ge
+      // upp och falla tillbaka pa etikett/sokvag helt i onodan.
+      function idAntalSynligt(id) {
+        if (!id) return -1;
+        var n = 0;
+        try {
+          document.querySelectorAll('[id]').forEach(function(e) {
+            if (e.id === id && synligt(e)) n++;
+          });
+        } catch (err) { return -1; }
+        return n;
+      }
+
       // Gissar om ett klick sannolikt triggar en nedladdning. Två vägar:
       // 1. Säkrast: en länk med ett uttryckligt download-attribut, eller en
       //    href som pekar på en vanlig filtyp.
@@ -432,6 +459,7 @@ injicera_inspelning <- function(skrap) {
           tag: tag,
           id: el.id || null,
           id_antal: idAntal(el.id),
+          id_antal_synligt: el.id ? idAntalSynligt(el.id) : -1,
           klass: klass,
           text: text,
           namn: el.name || null,
@@ -649,7 +677,7 @@ lasa_av_inspelning <- function(skrap) {
   if (is.null(raw) || !nzchar(raw)) {
     return(tibble::tibble(
       hantelse = character(), tid = double(), tag = character(),
-      id = character(), id_antal = double(), klass = character(), text = character(),
+      id = character(), id_antal = double(), id_antal_synligt = double(), klass = character(), text = character(),
       namn = character(), typ = character(), varde = character(),
       vald_text = character(), iframe = character(), sokvag = character(),
       text_antal = double(), klass_text_antal = double(),
@@ -664,7 +692,7 @@ lasa_av_inspelning <- function(skrap) {
   if (length(handelser) == 0) {
     return(tibble::tibble(
       hantelse = character(), tid = double(), tag = character(),
-      id = character(), id_antal = double(), klass = character(), text = character(),
+      id = character(), id_antal = double(), id_antal_synligt = double(), klass = character(), text = character(),
       namn = character(), typ = character(), varde = character(),
       vald_text = character(), iframe = character(), sokvag = character(),
       text_antal = double(), klass_text_antal = double(),
@@ -682,6 +710,7 @@ lasa_av_inspelning <- function(skrap) {
       tag = h$tag %||% NA_character_,
       id = h$id %||% NA_character_,
       id_antal = h$id_antal %||% NA_real_,
+      id_antal_synligt = h$id_antal_synligt %||% NA_real_,
       klass = h$klass %||% NA_character_,
       text = h$text %||% NA_character_,
       namn = h$namn %||% NA_character_,
@@ -820,6 +849,38 @@ generera_rad <- function(rad) {
   iframe_arg <- function(iframe) {
     if (is.na(iframe) || !nzchar(iframe)) return("")
     sprintf(', iframe = "%s"', aria_stad(iframe))
+  }
+
+  # Avgör om ett id går att lita på för select-/input-ändringar, och om
+  # det i så fall behöver kompletteras med synlig = TRUE. Tre lägen:
+  #   1. Id:t är instabilt (ar_instabil_identifierare()) - gär aldrig att
+  #      lita på, oavsett hur många/få träffar det gav vid inspelningen.
+  #   2. Id:t är stabilt och UNIKT (id_antal <= 1, eller okänt för
+  #      bakåtkompatibilitet med händelser som saknar kolumnen) -
+  #      används rakt av, precis som innan (oförändrat beteende).
+  #   3. Id:t är stabilt men DELAS av flera element (id_antal > 1) - t.ex.
+  #      en dold mobil-/skrivbordskopia av samma formulär som händelsens
+  #      verkliga element. Går ändå att lita på OM exakt en av träffarna
+  #      var synlig vid inspelningstillfället (id_antal_synligt == 1):
+  #      då genereras en synlig = TRUE-rad, som vid körning garanterat
+  #      träffar samma (synliga) kopia istället för att tyst riskera den
+  #      FÖRSTA i dokumentordning (som kan vara den dolda).
+  # @return En lista: anvandbart (logisk), synlig_arg (sträng, ev. tom)
+  #   och dubblett (logisk, bara för varningstexten i anroparen).
+  id_status <- function(rad) {
+    if (is.na(rad$id) || !nzchar(rad$id) || ar_instabil_identifierare(rad$id)) {
+      return(list(anvandbart = FALSE, synlig_arg = "", dubblett = FALSE))
+    }
+    dubblett <- !is.null(rad$id_antal) && !is.na(rad$id_antal) && rad$id_antal > 1
+    if (!dubblett) {
+      return(list(anvandbart = TRUE, synlig_arg = "", dubblett = FALSE))
+    }
+    synligt_unikt <- !is.null(rad$id_antal_synligt) && !is.na(rad$id_antal_synligt) &&
+      rad$id_antal_synligt == 1
+    if (synligt_unikt) {
+      return(list(anvandbart = TRUE, synlig_arg = ", synlig = TRUE", dubblett = TRUE))
+    }
+    list(anvandbart = FALSE, synlig_arg = "", dubblett = TRUE)
   }
 
   # sokvag() (injicera_inspelning()) kan innehålla FLERA newline-separerade
@@ -979,9 +1040,10 @@ generera_rad <- function(rad) {
   if (rad$hantelse == "change" && rad$tag == "select") {
     # Ett id som matchar instabila_monster() (t.ex. Digi-designsystemets
     # "digi-form-select-tsg38") behandlas som om elementet saknade id
-    # helt - annars skulle valj_i_lista() fa ett id som garanterat slutar
-    # peka fel redan vid nasta sidladdning.
-    id_anvandbart <- !is.na(rad$id) && nzchar(rad$id) && !ar_instabil_identifierare(rad$id)
+    # helt, och ett id som DELAS av flera element används bara om exakt
+    # en av dem var synlig vid inspelningen (då med synlig = TRUE) - se
+    # id_status() ovan.
+    id <- id_status(rad)
     # Saknas ett användbart id - provas fältets ETIKETT näst (se
     # hittaEtikett()/etikettAntal() i beskriv() ovan): den är i regel
     # stabil mellan sidladdningar även när id:t inte är det, och räcker
@@ -990,26 +1052,28 @@ generera_rad <- function(rad) {
     # när etiketten faktiskt var UNIK bland select-listor vid
     # inspelningstillfället (etikett_antal == 1) - annars vet vi inte
     # vilken av flera listor med samma etikett som avsågs.
-    if (!id_anvandbart && !is.na(rad$etikett) && nzchar(rad$etikett) &&
+    if (!id$anvandbart && !is.na(rad$etikett) && nzchar(rad$etikett) &&
         !is.na(rad$etikett_antal) && rad$etikett_antal == 1) {
       return(sprintf(
-        'valj_i_lista_via_etikett(skrap, "%s", "%s"%s)  # OBS: vald via etikett - id saknas/är instabilt, verifiera',
+        'valj_i_lista_via_etikett(skrap, "%s", "%s"%s)  # OBS: vald via etikett - id saknas/är instabilt/är en odetekterad dubblett, verifiera',
         aria_stad(rad$etikett), aria_stad(rad$vald_text), iframe_arg(rad$iframe)
       ))
     }
-    css <- if (id_anvandbart) sprintf("#%s", rad$id) else forsta_sokvag(rad$sokvag)
+    css <- if (id$anvandbart) sprintf("#%s", rad$id) else forsta_sokvag(rad$sokvag)
     if (is.na(css) || !nzchar(css)) {
       return(sprintf(
         '# OBS: select utan id/sökväg - komplettera CSS-selektor manuellt. Valt: "%s"',
         rad$vald_text
       ))
     }
-    varning <- if (!id_anvandbart) {
+    varning <- if (!id$anvandbart) {
       "  # OBS: sökväg via DOM-position - bräckligt, verifiera"
+    } else if (id$dubblett) {
+      "  # OBS: id:t delas av flera element, men bara en kopia var synlig - verifiera"
     } else ""
     return(sprintf(
-      'valj_i_lista(skrap, "%s", "%s"%s)%s',
-      aria_stad(css), aria_stad(rad$vald_text), iframe_arg(rad$iframe), varning
+      'valj_i_lista(skrap, "%s", "%s"%s%s)%s',
+      aria_stad(css), aria_stad(rad$vald_text), id$synlig_arg, iframe_arg(rad$iframe), varning
     ))
   }
 
@@ -1029,30 +1093,33 @@ generera_rad <- function(rad) {
   }
 
   if (rad$hantelse == "change") {
-    # Se motsvarande kommentarer i select-grenen ovan - ett instabilt id
-    # behandlas som om det saknades helt, och etiketten provas da innan
-    # sokvags-fallbacken.
-    id_anvandbart <- !is.na(rad$id) && nzchar(rad$id) && !ar_instabil_identifierare(rad$id)
-    if (!id_anvandbart && !is.na(rad$etikett) && nzchar(rad$etikett) &&
+    # Se motsvarande kommentarer i select-grenen ovan - ett instabilt
+    # eller odetekterat dubblett-id behandlas som om det saknades helt
+    # (om inte exakt en kopia var synlig, se id_status()), och etiketten
+    # provas da innan sokvags-fallbacken.
+    id <- id_status(rad)
+    if (!id$anvandbart && !is.na(rad$etikett) && nzchar(rad$etikett) &&
         !is.na(rad$etikett_antal) && rad$etikett_antal == 1) {
       return(sprintf(
-        'textruta_via_etikett(skrap, "%s", "%s"%s)  # OBS: vald via etikett - id saknas/är instabilt, verifiera',
+        'textruta_via_etikett(skrap, "%s", "%s"%s)  # OBS: vald via etikett - id saknas/är instabilt/är en odetekterad dubblett, verifiera',
         aria_stad(rad$etikett), aria_stad(rad$varde), iframe_arg(rad$iframe)
       ))
     }
-    css <- if (id_anvandbart) sprintf("#%s", rad$id) else forsta_sokvag(rad$sokvag)
+    css <- if (id$anvandbart) sprintf("#%s", rad$id) else forsta_sokvag(rad$sokvag)
     if (is.na(css) || !nzchar(css)) {
       return(sprintf(
         '# OBS: inmatningsfält utan id/sökväg - komplettera CSS-selektor manuellt. Värde: "%s"',
         rad$varde
       ))
     }
-    varning <- if (!id_anvandbart) {
+    varning <- if (!id$anvandbart) {
       "  # OBS: sökväg via DOM-position - bräckligt, verifiera"
+    } else if (id$dubblett) {
+      "  # OBS: id:t delas av flera element, men bara en kopia var synlig - verifiera"
     } else ""
     return(sprintf(
-      'textruta_inmatning(skrap, "%s", "%s"%s)%s',
-      aria_stad(css), aria_stad(rad$varde), iframe_arg(rad$iframe), varning
+      'textruta_inmatning(skrap, "%s", "%s"%s%s)%s',
+      aria_stad(css), aria_stad(rad$varde), id$synlig_arg, iframe_arg(rad$iframe), varning
     ))
   }
 
@@ -1730,7 +1797,7 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
     handelser <- shiny::reactiveVal(
       tibble::tibble(
         hantelse = character(), tid = double(), tag = character(),
-        id = character(), id_antal = double(), klass = character(), text = character(),
+        id = character(), id_antal = double(), id_antal_synligt = double(), klass = character(), text = character(),
         namn = character(), typ = character(), varde = character(),
         vald_text = character(), iframe = character(), sokvag = character(),
         text_antal = double(), klass_text_antal = double(),
