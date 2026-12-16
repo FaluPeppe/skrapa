@@ -1,3 +1,18 @@
+# skrapa 0.17.2
+
+- Ny funktion `hamta_qlik_hyperkub()`: hämtar en Qlik Sense-hyperkub
+  (dimensioner + mått) direkt via sidans eget Engine API, istället för
+  att klicka sig igenom filterkombinationer i det grafiska gränssnittet.
+  Qlik-specifikt undantag - fungerar bara på Qlik Sense-mashupsidor som
+  exponerar en global `require()`-funktion, med tydligt fel på andra
+  sidor. Rör inte DOM:en och kan användas fritt tillsammans med
+  inspelningsgadgeten på samma sida.
+- `kor_js()` kör nu med `awaitPromise = TRUE`, så att JavaScript-uttryck
+  som returnerar ett Promise (t.ex. `hamta_qlik_hyperkub()`s Engine
+  API-anrop) ger tillbaka det upplösta värdet istället för en
+  Promise-objektreferens. Påverkar inte befintliga, icke-asynkrona
+  `kor_js()`-anrop.
+
 # skrapa 0.17.1
 
 - `generera_rad()` (klick-grenen): sökvägs-kandidater (DOM-position,

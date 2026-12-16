@@ -762,7 +762,10 @@ kontrollera_iframe_svar <- function(resultat) {
 #' @return Uttryckets värde, konverterat till R.
 #' @export
 kor_js <- function(skrap, js) {
-  skrap$session$driver$Runtime$evaluate(js)$result$value
+  # awaitPromise paverkar inte uttryck som inte returnerar en Promise, men
+  # behovs for att t.ex. hamta_qlik_hyperkub()s Engine API-anrop ska ge
+  # tillbaka det upplosta vardet istallet for en Promise-objektreferens.
+  skrap$session$driver$Runtime$evaluate(js, awaitPromise = TRUE)$result$value
 }
 
 #' Scrolla sidan (eller ett visst element) i en skrapsession
@@ -3215,4 +3218,156 @@ loggning_initiera <- function(verbose = TRUE, tid_start = Sys.time()) {
                       txt))
     }
   }
+}
+
+#' Bygg JS för ett Qlik Sense Engine API-hyperkubsanrop (intern)
+#'
+#' Bygger JavaScript-koden som `hamta_qlik_hyperkub()` kör via `kor_js()`.
+#' Utbruten i en egen funktion så att den kan testas utan webbläsare.
+#'
+#' @param dimensioner Character-vektor med Qlik-fältnamn.
+#' @param matt Ett enda Qlik-uttryck (sträng), t.ex.
+#'   `"Sum({<Ar={2024}>} Antal)"`.
+#' @return En JS-sträng vars uttryck är ett `Promise` som löser till en
+#'   JSON-sträng: antingen `{rader, data}` eller `{fel}`.
+bygg_qlik_hyperkub_js <- function(dimensioner, matt) {
+  rlang::check_installed("jsonlite")
+
+  def <- list(
+    qInfo = list(qType = "r_uttag"),
+    qHyperCubeDef = list(
+      qDimensions = lapply(dimensioner, function(d) {
+        list(qDef = list(qFieldDefs = list(d)), qNullSuppression = TRUE)
+      }),
+      qMeasures = list(list(qDef = list(qDef = matt))),
+      qSuppressZero = FALSE,
+      qInitialDataFetch = list(list(
+        qTop = 0, qLeft = 0,
+        qWidth = length(dimensioner) + 1,
+        qHeight = 10000
+      ))
+    )
+  )
+
+  sprintf(
+    "new Promise(function(resolve) {
+       try {
+         require(['js/qlik'], function(qlik) {
+           try {
+             var app = qlik.openApp(appConfig.appId, config).model.enigmaModel;
+             app.createSessionObject(%s)
+               .then(function(o) {
+                 return o.getLayout().then(function(l) {
+                   app.destroySessionObject(o.id);
+                   return l;
+                 });
+               })
+               .then(function(l) {
+                 resolve(JSON.stringify({
+                   rader: l.qHyperCube.qSize.qcy,
+                   data: l.qHyperCube.qDataPages[0].qMatrix.map(function(r) {
+                     return r.map(function(c) { return c.qText; });
+                   })
+                 }));
+               })
+               .catch(function(e) {
+                 resolve(JSON.stringify({fel: String((e && e.message) || e)}));
+               });
+           } catch (e) {
+             resolve(JSON.stringify({fel: String((e && e.message) || e)}));
+           }
+         });
+       } catch (e) {
+         resolve(JSON.stringify({fel: String((e && e.message) || e)}));
+       }
+     })",
+    jsonlite::toJSON(def, auto_unbox = TRUE)
+  )
+}
+
+#' Hämta en Qlik Sense-hyperkub direkt via sidans Engine API
+#'
+#' Qlik Sense-mashupsidor (t.ex. Arbetsförmedlingens statistiksidor) bygger
+#' sina tabeller/diagram genom att be sidans egen Qlik Engine API om en
+#' "hyperkub" - en kombination av dimensioner (grupperingar) och mått
+#' (aggregat) ur appens datamodell. `hamta_qlik_hyperkub()` gör samma
+#' anrop direkt, istället för att klicka sig igenom filterkombinationer i
+#' sidans grafiska gränssnitt (som `klicka_robust()` m.fl. annars gör) -
+#' för en sida med många filterkombinationer (t.ex. kommun × vecka) kan
+#' det vara mångdubbelt snabbare än att klicka fram varje kombination
+#' för sig.
+#'
+#' Detta är ett Qlik-specifikt undantag, inte en generell ersättning för
+#' paketets övriga DOM-baserade funktioner: den fungerar BARA på sidor där
+#' Qlik Sense-mashupramverket har laddat en global `require()`-funktion och
+#' där `appConfig`/`config`-variabler är tillgängliga (så som Qlik Sense
+#' egna mashup-mallar genererar) - på alla andra sidor ger den ett tydligt
+#' fel istället för att hänga eller returnera tomt. Den rör inte DOM:en och
+#' simulerar inga klick/events, så den kan användas före, under eller efter
+#' en inspelningsgadget-session på samma sida utan att störa den.
+#'
+#' @param skrap Ett objekt skapat av starta_skrapsession().
+#' @param dimensioner Character-vektor med Qlik-fältnamn att gruppera på,
+#'   t.ex. `c("Kommun kod", "Kommunnamn", "PERIOD")`. Kan vara
+#'   `character(0)` för en hyperkub utan dimensioner (bara mått).
+#' @param matt Ett Qlik-uttryck (sträng) för mått-kolumnen, t.ex.
+#'   `'Sum({<Ar={2024}>} Antal)'`. Se Qliks dokumentation om set-analys
+#'   för hur man filtrerar inom uttrycket.
+#' @param timeout Max antal sekunder att vänta på att sidans Qlik-laddare
+#'   (`require()`) ska bli tillgänglig.
+#' @param intervall Sekunder mellan varje kontroll av om `require()` är
+#'   tillgänglig.
+#'
+#' @return En tibble med en kolumn per `dimensioner` plus en `varde`-kolumn
+#'   för `matt`, en rad per unik kombination som Qlik-appen returnerar.
+#'
+#' @examples
+#' \dontrun{
+#' skrap <- starta_skrapsession()
+#' selenider::open_url(
+#'   "https://statistik.arbetsformedlingen.se/extensions/Sokande/Sokande.html",
+#'   session = skrap$session
+#' )
+#' hamta_qlik_hyperkub(
+#'   skrap,
+#'   dimensioner = c("Kommun kod", "Kommunnamn", "PERIOD"),
+#'   matt = 'Sum({<Vecka=, [Rapport (Sökande)]={"INSKRIVNA ARBETSLÖSA"}>} ANTAL_SOKANDE)'
+#' )
+#' }
+#' @export
+hamta_qlik_hyperkub <- function(skrap, dimensioner, matt, timeout = 30, intervall = 0.25) {
+  if (!inherits(skrap, "skrapsession")) {
+    stop("Objektet ar inte skapat av starta_skrapsession().")
+  }
+  rlang::check_installed(c("jsonlite", "tibble"), reason = "for att hamta en Qlik-hyperkub")
+
+  tryCatch(
+    vanta_pa_js(skrap, "typeof require === 'function'", timeout = timeout, intervall = intervall),
+    error = function(e) {
+      stop(
+        "Hittade ingen Qlik Sense-laddare (global require()-funktion) pa sidan ",
+        "inom ", timeout, " sekunder. hamta_qlik_hyperkub() fungerar bara pa ",
+        "Qlik Sense-mashupsidor som exponerar Engine API:t - kontrollera att ",
+        "sidan hunnit laddas klart (se vanta_pa_sidladdning()) och att det ",
+        "faktiskt ar en Qlik Sense-sida.",
+        call. = FALSE
+      )
+    }
+  )
+
+  js <- bygg_qlik_hyperkub_js(dimensioner, matt)
+  svar <- jsonlite::fromJSON(kor_js(skrap, js))
+
+  if (!is.null(svar$fel)) {
+    stop("Qlik-fel vid hamtning av hyperkub: ", svar$fel)
+  }
+  if (svar$rader > nrow(svar$data)) {
+    stop(
+      "Qlik-hyperkuben har fler rader (", svar$rader, ") an som hamtades (",
+      nrow(svar$data), ") - hoj qHeight i bygg_qlik_hyperkub_js() om detta ",
+      "hander ofta."
+    )
+  }
+
+  tibble::as_tibble(svar$data, .name_repair = function(x) c(dimensioner, "varde"))
 }
