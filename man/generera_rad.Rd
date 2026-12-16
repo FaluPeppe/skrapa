@@ -29,7 +29,13 @@ upp i DOM-trädet). Ett sådant närmaste id behöver inte vara STABILT
 bara för att det var unikt just då (t.ex. ett löpnummer som byts ut
 vid varje omritning på en del Qlik-baserade sidor) - de längre,
 fjärmare kandidaterna finns med som en ärlig chans att ändå hitta
-elementet vid en senare körning. Finns bara EN
+elementet vid en senare körning OM sökväg är den enda strategin.
+Finns redan minst en kandidat av en pålitligare typ ovan (id/
+aria-label/title/text/klass+text) behålls bara den NÄRMASTE
+sökvägsnivån som ett sista skyddsnät - sökväg är redan den minst
+tillförlitliga typen, så fler nivåer på toppen av en redan
+bekräftat unik id/etikett/text-kandidat lägger bara på rader utan
+att tillföra nämnvärd extra säkerhet. Finns bara EN
 kandidat genereras en enkel, fristående rad
 (klicka_via_id()/klicka_via_text()/klicka_via_klass_och_text()).
 Finns FLERA genereras istället en klicka_robust()-rad som provar dem i
