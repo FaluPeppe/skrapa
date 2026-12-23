@@ -1535,9 +1535,11 @@ klicka_via_id <- function(skrap, css, vanta = TRUE, grace = 0.3, timeout = 30,
 #' @param kandidat En lista med `typ` ("css", "text", "klass_text" eller
 #'   "text_variant") och de fält den typen kräver - se klicka_robust().
 #' @param iframe Vidarebefordras till bygg_dokument_js().
+#' @param klick Funktion som tar ett JS-uttryck för elementet och returnerar
+#'   den JS som ska köras på det. Default klickar.
 #' @return En JS-sträng som returnerar TRUE om kandidaten hittades och
 #'   klickades, annars FALSE.
-bygg_klick_js_for_kandidat <- function(kandidat, iframe) {
+bygg_klick_js_for_kandidat <- function(kandidat, iframe, klick = js_klicka_el) {
   rlang::check_installed("jsonlite")
   dok <- bygg_dokument_js(iframe)
 
@@ -1551,7 +1553,7 @@ bygg_klick_js_for_kandidat <- function(kandidat, iframe) {
          %s;
          return true;
        })()",
-      dok, jsonlite::toJSON(kandidat$css, auto_unbox = TRUE), js_klicka_el("el")
+      dok, jsonlite::toJSON(kandidat$css, auto_unbox = TRUE), klick("el")
     ))
   }
   if (identical(kandidat$typ, "text")) {
@@ -1574,7 +1576,7 @@ bygg_klick_js_for_kandidat <- function(kandidat, iframe) {
        })()",
       dok, jsonlite::toJSON(selector, auto_unbox = TRUE),
       jsonlite::toJSON(kandidat$text, auto_unbox = TRUE),
-      js_klicka_el("els[i]")
+      klick("els[i]")
     ))
   }
   if (identical(kandidat$typ, "klass_text")) {
@@ -1595,7 +1597,7 @@ bygg_klick_js_for_kandidat <- function(kandidat, iframe) {
       dok, jsonlite::toJSON(tag, auto_unbox = TRUE),
       jsonlite::toJSON(kandidat$klass, auto_unbox = TRUE),
       jsonlite::toJSON(kandidat$text, auto_unbox = TRUE),
-      js_klicka_el("els[i]")
+      klick("els[i]")
     ))
   }
   if (identical(kandidat$typ, "text_variant")) {
@@ -1625,7 +1627,7 @@ bygg_klick_js_for_kandidat <- function(kandidat, iframe) {
       jsonlite::toJSON(kandidat$text, auto_unbox = TRUE),
       js_synlig_villkor("els[i]", TRUE),
       js_klass_innehaller_villkor("els[i]", kandidat$klass_innehaller),
-      js_klicka_el("els[i]")
+      klick("els[i]")
     ))
   }
 
@@ -1658,6 +1660,37 @@ beskriv_kandidat <- function(kandidat) {
   "okand kandidattyp"
 }
 
+#' Kör kandidaternas JS i turordning tills någon träffar (intern)
+#'
+#' @param skrap Ett objekt skapat av starta_skrapsession().
+#' @param kandidat_js En lista med JS-strängar, en per kandidat, som
+#'   returnerar TRUE vid träff - se bygg_klick_js_for_kandidat().
+#' @param timeout_per_kandidat,forsprang,iframe Se klicka_robust().
+#' @return Index för den kandidat som träffade, eller NULL.
+hitta_kandidat <- function(skrap, kandidat_js, timeout_per_kandidat, forsprang, iframe) {
+  max_tid <- timeout_per_kandidat * length(kandidat_js)
+  prova_alla <- length(kandidat_js) == 1
+  start <- Sys.time()
+
+  repeat {
+    for (i in if (prova_alla) seq_along(kandidat_js) else 1L) {
+      hittad <- kor_js(skrap, kandidat_js[[i]])
+      kontrollera_iframe_svar(hittad)
+      if (isTRUE(hittad)) return(i)
+    }
+
+    tid <- as.numeric(difftime(Sys.time(), start, units = "secs"))
+    if (!prova_alla) {
+      prova_alla <- tid >= timeout_per_kandidat ||
+        (sidan_ar_lugn(skrap, forsprang, iframe) && tid >= forsprang)
+      if (prova_alla) next
+    } else if (tid > max_tid) {
+      return(NULL)
+    }
+    Sys.sleep(0.2)
+  }
+}
+
 #' Klicka på ett element via flera kandidat-identifierare, i turordning
 #'
 #' Bygger vidare på klicka_via_id()/klicka_via_text()/
@@ -1688,7 +1721,8 @@ beskriv_kandidat <- function(kandidat) {
 #' Skriver ut (via `message()`) vilken kandidat som faktiskt träffade -
 #' kör du skriptet några gånger och ser att det alltid är kandidat 1 som
 #' vinner, kan du med gott samvete trimma bort resten och ersätta anropet
-#' med en enklare klicka_via_id()/klicka_via_text()-rad. Används INTE
+#' med en enklare klicka_via_id()/klicka_via_text()-rad. [testa_skript()]
+#' tar automatiskt bort kandidater som inte fungerar. Används INTE
 #' kandidat 1 varnar funktionen (`varna_om_fallback`) - ett tecken på att
 #' sidan börjat bli instabil på just det stället och är värt att undersöka,
 #' även om skriptet själv klarade sig den här gången.
@@ -1741,33 +1775,10 @@ klicka_robust <- function(skrap, kandidater, vanta = TRUE, grace = 0.3, timeout 
     stop("kandidater maste vara en icke-tom lista av kandidat-beskrivningar.")
   }
 
-  klick_js <- lapply(kandidater, bygg_klick_js_for_kandidat, iframe = iframe)
-  max_tid <- timeout_per_kandidat * length(kandidater)
-  prova_alla <- length(kandidater) == 1
-  traff_index <- NULL
-  start <- Sys.time()
-
-  repeat {
-    for (i in if (prova_alla) seq_along(klick_js) else 1L) {
-      hittad <- kor_js(skrap, klick_js[[i]])
-      kontrollera_iframe_svar(hittad)
-      if (isTRUE(hittad)) {
-        traff_index <- i
-        break
-      }
-    }
-    if (!is.null(traff_index)) break
-
-    tid <- as.numeric(difftime(Sys.time(), start, units = "secs"))
-    if (!prova_alla) {
-      prova_alla <- tid >= timeout_per_kandidat ||
-        (sidan_ar_lugn(skrap, forsprang, iframe) && tid >= forsprang)
-      if (prova_alla) next
-    } else if (tid > max_tid) {
-      break
-    }
-    Sys.sleep(0.2)
-  }
+  traff_index <- hitta_kandidat(
+    skrap, lapply(kandidater, bygg_klick_js_for_kandidat, iframe = iframe),
+    timeout_per_kandidat, forsprang, iframe
+  )
 
   if (is.null(traff_index)) {
     beskrivningar <- vapply(kandidater, beskriv_kandidat, character(1))
@@ -3064,7 +3075,8 @@ hamta_nedladdning <- function(skrap,
 #' @param skrap Ett objekt skapat av starta_skrapsession().
 #' @return En lista med funktionerna `klar()` (TRUE när minst en
 #'   nedladdning är klar och ingen pågår), `vanta(sekunder)` (väntar, men
-#'   avbryter så fort en nedladdning avslutas) och `stang()`.
+#'   avbryter så fort en nedladdning avslutas), `antal(tillstand)` (antal
+#'   nedladdningar i något av tillstånden, default alla) och `stang()`.
 lyssna_pa_nedladdningar <- function(skrap) {
   status <- character()
   avregistrera <- list()
@@ -3081,6 +3093,9 @@ lyssna_pa_nedladdningar <- function(skrap) {
 
   list(
     klar = function() any(status == "completed") && !any(status == "inProgress"),
+    antal = function(tillstand = c("inProgress", "completed", "canceled")) {
+      sum(status %in% tillstand)
+    },
     vanta = function(sekunder) {
       if (length(avregistrera) == 0) return(Sys.sleep(sekunder))
       innan <- antal_avslutade()

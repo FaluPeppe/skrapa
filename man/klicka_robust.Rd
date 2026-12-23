@@ -89,7 +89,8 @@ variant-klass (t.ex. \code{"variation-primary"}), som
 Skriver ut (via \code{message()}) vilken kandidat som faktiskt träffade -
 kör du skriptet några gånger och ser att det alltid är kandidat 1 som
 vinner, kan du med gott samvete trimma bort resten och ersätta anropet
-med en enklare klicka_via_id()/klicka_via_text()-rad. Används INTE
+med en enklare klicka_via_id()/klicka_via_text()-rad. \code{\link[=testa_skript]{testa_skript()}}
+tar automatiskt bort kandidater som inte fungerar. Används INTE
 kandidat 1 varnar funktionen (\code{varna_om_fallback}) - ett tecken på att
 sidan börjat bli instabil på just det stället och är värt att undersöka,
 även om skriptet själv klarade sig den här gången.
