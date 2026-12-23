@@ -1,3 +1,13 @@
+# skrapa 0.18.1
+
+- `inspelningsgadget_starta()` frågar när inspelningen är klar om skriptet
+  ska testas och städas direkt med `testa_skript()`. Stäng av med
+  `testa_fardigt_skript = FALSE`. Går testet inte att genomföra behålls
+  det inspelade skriptet.
+- `testa_skript()` skickar vidare `...` till `starta_skrapsession()`.
+- Inspelningen ger inte längre samma kandidat två gånger när elementets
+  sökväg bara är dess id.
+
 # skrapa 0.18.0
 
 - Ny funktion `testa_skript()`: provkör ett inspelat skript, som standard

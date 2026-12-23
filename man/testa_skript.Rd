@@ -4,7 +4,7 @@
 \alias{testa_skript}
 \title{Provkör ett inspelat skript och städa det}
 \usage{
-testa_skript(skript = NULL, antal = 2, bekrafta = TRUE)
+testa_skript(skript = NULL, antal = 2, bekrafta = TRUE, ...)
 }
 \arguments{
 \item{skript}{Skriptet: sökvägen till en R-fil, eller själva koden som
@@ -17,6 +17,9 @@ varje sidladdning. Med 1 kontrolleras inte det ändrade skriptet.}
 \item{bekrafta}{Om TRUE (default), fråga innan klick som kan ändra något
 på webbplatsen utförs eller upprepas. I en icke-interaktiv session
 räknas frågan som besvarad med nej.}
+
+\item{...}{Vidarebefordras till starta_skrapsession() och går före det som står
+i skriptet (t.ex. \code{browser_path}).}
 }
 \value{
 Det städade skriptet som en textsträng (osynligt). Skrivs också

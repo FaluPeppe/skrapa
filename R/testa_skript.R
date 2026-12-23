@@ -43,6 +43,8 @@ klickfunktioner <- c(
 #' @param bekrafta Om TRUE (default), fråga innan klick som kan ändra något
 #'   på webbplatsen utförs eller upprepas. I en icke-interaktiv session
 #'   räknas frågan som besvarad med nej.
+#' @param ... Vidarebefordras till starta_skrapsession() och går före det som står
+#'   i skriptet (t.ex. `browser_path`).
 #'
 #' @return Det städade skriptet som en textsträng (osynligt). Skrivs också
 #'   ut i konsolen och kopieras till urklipp. NULL om testet avbröts innan
@@ -59,7 +61,7 @@ klickfunktioner <- c(
 #' }
 #'
 #' @export
-testa_skript <- function(skript = NULL, antal = 2, bekrafta = TRUE) {
+testa_skript <- function(skript = NULL, antal = 2, bekrafta = TRUE, ...) {
   rlang::check_installed(c("purrr", "jsonlite"), reason = "for att testa skript")
   if (!is.numeric(antal) || length(antal) != 1 || is.na(antal) || antal < 1) {
     stop("antal maste vara ett heltal, minst 1.")
@@ -87,7 +89,8 @@ testa_skript <- function(skript = NULL, antal = 2, bekrafta = TRUE) {
     }
   }
 
-  forsta <- kor_med_sond(info, korning = 1)
+  start_argument <- list(...)
+  forsta <- kor_med_sond(info, korning = 1, start_argument)
   observationer <- forsta$kandidater
   rattat <- ratta_nedladdningar(info, forsta)
   aktuell <- las_skript(rattat$text)
@@ -104,7 +107,7 @@ testa_skript <- function(skript = NULL, antal = 2, bekrafta = TRUE) {
       )
       if (!fraga_ja_nej("Vill du kora skriptet en gang till?")) break
     }
-    senaste <- kor_med_sond(aktuell, korning = korda + 1)
+    senaste <- kor_med_sond(aktuell, korning = korda + 1, start_argument)
     korda <- korda + 1
     observationer <- c(observationer, senaste$kandidater)
 
@@ -135,6 +138,36 @@ testa_skript <- function(skript = NULL, antal = 2, bekrafta = TRUE) {
   }
   kopiera_till_urklipp(trimmat$text)
   invisible(trimmat$text)
+}
+
+#' Fråga om ett nyinspelat skript ska testas, och testa det (intern)
+#'
+#' @param skript Det inspelade skriptet.
+#' @param ... Vidarebefordras till testa_skript().
+#' @return Det städade skriptet, eller `skript` oförändrat om användaren
+#'   svarade nej, det saknas klick att testa eller testet inte gick att
+#'   genomföra - en inspelning ska aldrig gå förlorad.
+erbjud_test <- function(skript, ...) {
+  behall <- function(orsak) {
+    message("\nTestet avbröts: ", orsak, "\nDet inspelade skriptet är kvar som det var.")
+    skript
+  }
+  tryCatch(
+    {
+      if (nrow(las_skript(skript)$klick) == 0) return(skript)
+      message(
+        "\nSkriptet kan testas och städas automatiskt:\n",
+        "  - Det körs två gånger i en ny webbläsare.\n",
+        "  - Sätt att hitta en knapp som inte fungerar tas bort.\n",
+        "  - Nedladdningar kopplas till rätt klick.\n",
+        "Klicken görs på riktigt. Svara nej om skriptet skickar in eller ändrar något."
+      )
+      if (!fraga_ja_nej("Vill du testa skriptet nu?")) return(skript)
+      testa_skript(skript, ...) %||% skript
+    },
+    error = function(e) behall(conditionMessage(e)),
+    interrupt = function(e) behall("du stoppade det.")
+  )
 }
 
 #' Läs in ett skript från fil, text eller urklipp (intern)
@@ -384,12 +417,14 @@ valj_facit <- function(grupper) {
 #'
 #' @param info Resultatet av las_skript().
 #' @param korning Körningens nummer, för meddelanden.
+#' @param start_argument Argument till starta_skrapsession() som går före
+#'   skriptets egna.
 #' @return En lista: `kandidater` (en lista med `klick` och `grupper` per
 #'   utfört klicka_robust()), `laddningar` (antal påbörjade nedladdningar
 #'   per klick), `utforda` (hittade klicket sitt element?), `block_ok`
 #'   (TRUE/FALSE/NA per block) och `sandningar` (beskrivningar av kod som
 #'   fick sidan att skicka data).
-kor_med_sond <- function(info, korning) {
+kor_med_sond <- function(info, korning, start_argument = list()) {
   mapp <- tempfile("testa_skript-")
   dir.create(mapp)
 
@@ -525,7 +560,7 @@ kor_med_sond <- function(info, korning) {
   riktig_flera <- hamta_flera_nedladdningar
   list2env(list(
     starta_skrapsession = function(...) {
-      ny <- riktig_start(...)
+      ny <- do.call(riktig_start, utils::modifyList(list(...), start_argument))
       koppla(ny)
       ny
     },

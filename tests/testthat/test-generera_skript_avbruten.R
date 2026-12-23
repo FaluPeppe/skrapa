@@ -33,3 +33,14 @@ test_that("generera_skript fungerar utan nedladdning_guid-kolumnen", {
   df$nedladdning_bekraftad <- NA
   expect_no_match(generera_skript(df), "fil_1 <- tryCatch", fixed = TRUE)
 })
+
+test_that("en sokvag som bara ar elementets id ger ingen dubblett", {
+  kod <- function(...) generera_skript(knapp_klick(..., nedladdning = FALSE))
+  ensam <- kod("visa", sokvag = "#visa")
+  expect_match(ensam, "klicka_via_id(skrap, '#visa')", fixed = TRUE)
+  expect_no_match(ensam, "klicka_robust(skrap, list(\n", fixed = TRUE)
+
+  med_text <- kod("visa", text = "Visa", text_antal = 1, sokvag = "#visa")
+  expect_length(gregexpr("'#visa'", med_text, fixed = TRUE)[[1]], 1)
+  expect_match(med_text, 'text = "Visa"', fixed = TRUE)
+})

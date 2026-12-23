@@ -4,7 +4,12 @@
 \alias{inspelningsgadget_starta}
 \title{Kör inspelningsgadgeten}
 \usage{
-inspelningsgadget_starta(url = NULL, nedladdningsmapp = NULL, ...)
+inspelningsgadget_starta(
+  url = NULL,
+  nedladdningsmapp = NULL,
+  testa_fardigt_skript = TRUE,
+  ...
+)
 }
 \arguments{
 \item{url}{Valfri adress att öppna direkt vid start.}
@@ -18,7 +23,18 @@ själva inspelningen, dels som en \code{hitta_nedladdningsmapp()}-rad
 fungerar på en annan dator. Ange en egen sökväg för att istället
 använda (och lägga in bokstavligt) just den mappen.}
 
-\item{...}{Vidarebefordras till starta_skrapsession() (t.ex. browser_path).}
+\item{testa_fardigt_skript}{Om TRUE (default), fråga när inspelningen är klar om
+skriptet ska testas direkt med \code{\link[=testa_skript]{testa_skript()}}. Svarar du ja returneras
+(och kopieras till urklipp) den städade versionen istället. Går testet
+inte att genomföra behålls det inspelade skriptet. FALSE hoppar över
+frågan och testet.}
+
+\item{...}{Vidarebefordras till starta_skrapsession() (t.ex. browser_path),
+både vid inspelningen och testet.}
+}
+\value{
+Skriptet som en textsträng (osynligt), eller NULL om du tryckte
+Cancel.
 }
 \description{
 Startar en synlig skrapsession, injicerar inspelnings-JS:en, och visar

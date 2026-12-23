@@ -63,7 +63,9 @@ och skriver ut vilken som faktiskt träffade.
 
 ### Testa och städa det inspelade skriptet
 
-Med skriptet kvar i urklipp, kör:
+När du tryckt **Done** får du frågan om skriptet ska testas direkt (stäng
+av med `testa_fardigt_skript = FALSE`). Du kan också göra det senare, med
+skriptet i urklipp:
 
 ```r
 testa_skript()                       # eller testa_skript("mitt_skript.R")
