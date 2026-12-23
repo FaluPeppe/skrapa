@@ -1,3 +1,11 @@
+# skrapa 0.17.3
+
+- `inspelningsgadget_starta()`: en nedladdning som påbörjas men avbryts
+  (`canceled`) ger inte längre något `fil_N`-block i det genererade
+  skriptet. Tidigare krediterades klicket redan när nedladdningen
+  startade, och krediten låg kvar även om ingen fil blev klar. Klicket
+  finns kvar i skriptet som ett vanligt klick med en `# OBS:`-kommentar.
+
 # skrapa 0.17.2
 
 - Ny funktion `hamta_qlik_hyperkub()`: hämtar en Qlik Sense-hyperkub

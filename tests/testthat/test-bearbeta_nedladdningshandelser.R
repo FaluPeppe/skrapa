@@ -61,7 +61,7 @@ test_that("progress uppdaterar status for ett kant guid, utan att andra krediten
   expect_identical(resultat$nedladdningar$status, "completed")
 })
 
-test_that("en avbruten nedladdning behaller sin kredit", {
+test_that("en avbruten nedladdning forlorar sin kredit men behaller sitt guid", {
   handelser <- klick2(0, TRUE)
   ko <- list(start_handelse("g1", 1), progress_handelse("g1", 2, "canceled"))
 
@@ -70,8 +70,41 @@ test_that("en avbruten nedladdning behaller sin kredit", {
     "avbr"
   )
 
-  expect_identical(resultat$handelser$nedladdning_bekraftad, TRUE)
+  expect_identical(resultat$handelser$nedladdning_bekraftad, NA)
+  expect_identical(resultat$handelser$nedladdning_guid, "g1")
   expect_identical(resultat$nedladdningar$status, "canceled")
+})
+
+test_that("bara det avbrutna klicket forlorar krediten, aven i en senare pollning", {
+  handelser <- dplyr::bind_rows(klick2(0, TRUE), klick2(10, TRUE))
+
+  forsta <- bearbeta_nedladdningshandelser(
+    list(start_handelse("g1", 1), start_handelse("g2", 11)), handelser, tom_nedladdningar()
+  )
+  expect_message(
+    andra <- bearbeta_nedladdningshandelser(
+      list(progress_handelse("g1", 12, "canceled"), progress_handelse("g2", 13, "completed")),
+      forsta$handelser, forsta$nedladdningar
+    ),
+    "avbr"
+  )
+
+  expect_identical(andra$handelser$nedladdning_bekraftad, c(NA, TRUE))
+})
+
+test_that("en omstartad nedladdning med nytt guid krediterar samma klick igen", {
+  handelser <- dplyr::bind_rows(klick2(0, FALSE), klick2(10, TRUE))
+  ko <- list(
+    start_handelse("g1", 11), progress_handelse("g1", 11.5, "canceled"),
+    start_handelse("g2", 12), progress_handelse("g2", 13, "completed")
+  )
+
+  suppressMessages(
+    resultat <- bearbeta_nedladdningshandelser(ko, handelser, tom_nedladdningar())
+  )
+
+  expect_identical(resultat$handelser$nedladdning_bekraftad, c(NA, TRUE))
+  expect_identical(resultat$handelser$nedladdning_guid, c(NA, "g2"))
 })
 
 test_that("det verkliga 10-klicksfallet krediterar exakt ratt sex klick", {
