@@ -26,6 +26,9 @@ tillgänglig.}
 \value{
 En tibble med en kolumn per \code{dimensioner} plus en \code{varde}-kolumn
 för \code{matt}, en rad per unik kombination som Qlik-appen returnerar.
+Alla kolumner är text. Qlik tillåter högst 10 000 celler per hämtning
+(t.ex. 2 500 rader med tre dimensioner) - ger urvalet fler rader än så
+kastas ett fel.
 }
 \description{
 Qlik Sense-mashupsidor (t.ex. Arbetsförmedlingens statistiksidor) bygger
