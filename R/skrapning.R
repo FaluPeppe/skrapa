@@ -353,8 +353,8 @@ starta_skrapsession <- function(port = NULL,
   # Vanta tills Edges debug-port svarar (eller processen dor)
   url <- sprintf("http://127.0.0.1:%d/json/version", port)
   ok <- FALSE
-  forsok <- max(1L, ceiling(timeout * 2))
-  for (i in seq_len(forsok)) {
+  start <- Sys.time()
+  repeat {
     if (!proc$is_alive()) {
       stop(
         "Edge avslutades ovantat vid start. Kontrollera sokvag, ",
@@ -368,8 +368,8 @@ starta_skrapsession <- function(port = NULL,
       },
       error = function(e) FALSE
     )
-    if (ok) break
-    Sys.sleep(0.5)
+    if (ok || as.numeric(difftime(Sys.time(), start, units = "secs")) > timeout) break
+    Sys.sleep(0.1)
   }
   
   if (!ok) {
@@ -1700,12 +1700,10 @@ beskriv_kandidat <- function(kandidat) {
 #' @param grace Respitperiod i sekunder, se klicka_via_id().
 #' @param timeout Max antal sekunder att vänta på att en sidladdning blir
 #'   klar, EFTER ett lyckat klick.
-#' @param timeout_per_kandidat Max antal sekunder att vänta på att VARJE
-#'   enskild kandidat dyker upp, innan nästa provas. Default 5 - lägre än
-#'   motsvarande ensam-funktioners default (10), eftersom en kandidat som
-#'   inte finns ska hinna ge vika för nästa utan att den sammanlagda
-#'   väntetiden (kandidater × timeout_per_kandidat i värsta fall) blir
-#'   orimligt lång.
+#' @param timeout_per_kandidat Max antal sekunder att vänta på elementet, per
+#'   kandidat i listan - tre kandidater ger alltså högst 15 sekunder
+#'   totalt med default 5. Är också längsta tiden förstahandskandidaten
+#'   får för sig själv, se `forsprang`.
 #' @param dom_stabil_tid Vidarebefordras till vanta_pa_sidladdning() - se
 #'   dokumentationen där.
 #' @param iframe Valfri CSS-selektor (eller vektor för nästlade iframes)
@@ -1714,6 +1712,12 @@ beskriv_kandidat <- function(kandidat) {
 #' @param varna_om_fallback Om TRUE (default), skriv en varning
 #'   (`warning()`) om den första kandidaten INTE var den som träffade -
 #'   ett tecken på att sidan blivit instabil just där.
+#' @param forsprang Antal sekunder som förstahandskandidaten får för sig själv
+#'   innan även de övriga provas (därefter provas alla om och om igen, i
+#'   turordning). Försprånget förlängs, upp till `timeout_per_kandidat`, så
+#'   länge sidan laddas eller dess DOM ändras - annars kunde en mer osäker
+#'   kandidat hinna träffa fel element på en långsam sida. Default 1. Höj
+#'   om en reservkandidat träffar trots att den första dyker upp senare.
 #'
 #' @return Index (osynligt) för den kandidat som träffade. Kastar fel om
 #'   ingen av kandidaterna gick att klicka på.
@@ -1729,7 +1733,7 @@ beskriv_kandidat <- function(kandidat) {
 #' @export
 klicka_robust <- function(skrap, kandidater, vanta = TRUE, grace = 0.3, timeout = 30,
                           timeout_per_kandidat = 5, dom_stabil_tid = 0.3, iframe = NULL,
-                          varna_om_fallback = TRUE) {
+                          varna_om_fallback = TRUE, forsprang = 1) {
   if (!inherits(skrap, "skrapsession")) {
     stop("Objektet ar inte skapat av starta_skrapsession().")
   }
@@ -1737,14 +1741,32 @@ klicka_robust <- function(skrap, kandidater, vanta = TRUE, grace = 0.3, timeout 
     stop("kandidater maste vara en icke-tom lista av kandidat-beskrivningar.")
   }
 
+  klick_js <- lapply(kandidater, bygg_klick_js_for_kandidat, iframe = iframe)
+  max_tid <- timeout_per_kandidat * length(kandidater)
+  prova_alla <- length(kandidater) == 1
   traff_index <- NULL
-  for (i in seq_along(kandidater)) {
-    js <- bygg_klick_js_for_kandidat(kandidater[[i]], iframe)
-    hittad <- vanta_pa_klicktraff(skrap, js, timeout_finns = timeout_per_kandidat)
-    if (isTRUE(hittad)) {
-      traff_index <- i
+  start <- Sys.time()
+
+  repeat {
+    for (i in if (prova_alla) seq_along(klick_js) else 1L) {
+      hittad <- kor_js(skrap, klick_js[[i]])
+      kontrollera_iframe_svar(hittad)
+      if (isTRUE(hittad)) {
+        traff_index <- i
+        break
+      }
+    }
+    if (!is.null(traff_index)) break
+
+    tid <- as.numeric(difftime(Sys.time(), start, units = "secs"))
+    if (!prova_alla) {
+      prova_alla <- tid >= timeout_per_kandidat ||
+        (sidan_ar_lugn(skrap, forsprang, iframe) && tid >= forsprang)
+      if (prova_alla) next
+    } else if (tid > max_tid) {
       break
     }
+    Sys.sleep(0.2)
   }
 
   if (is.null(traff_index)) {
@@ -2378,22 +2400,7 @@ vanta_pa_stabil_dom <- function(skrap, stabil_tid = 0.3, timeout = 30, intervall
   # i förväg - det gör att en navigering som sker UNDER väntan (nytt
   # dokument, ingen observatör installerad än) automatiskt fångas upp och
   # får sin egen observatör, utan att kasta ett iframe/kontext-fel.
-  js <- sprintf(
-    "(function(){
-       %s
-       if (!dok.__skrapDomObserver) {
-         dok.__skrapSenasteMutation = performance.now();
-         var mo = new MutationObserver(function(){
-           dok.__skrapSenasteMutation = performance.now();
-         });
-         mo.observe(dok, {childList: true, subtree: true, attributes: true, characterData: true});
-         dok.__skrapDomObserver = mo;
-         return 0;
-       }
-       return performance.now() - dok.__skrapSenasteMutation;
-     })()",
-    bygg_dokument_js(iframe)
-  )
+  js <- js_dom_tystnad(iframe)
 
   start <- Sys.time()
   repeat {
@@ -2415,6 +2422,44 @@ vanta_pa_stabil_dom <- function(skrap, stabil_tid = 0.3, timeout = 30, intervall
     }
     Sys.sleep(intervall)
   }
+}
+
+#' Bygg JS som returnerar millisekunder sedan senaste DOM-ändringen (intern)
+#'
+#' Installerar vid behov en MutationObserver på dokumentet, och returnerar
+#' då 0.
+#'
+#' @param iframe Vidarebefordras till bygg_dokument_js().
+#' @return En JS-sträng.
+js_dom_tystnad <- function(iframe = NULL) {
+  sprintf(
+    "(function(){
+       %s
+       if (!dok.__skrapDomObserver) {
+         dok.__skrapSenasteMutation = performance.now();
+         var mo = new MutationObserver(function(){
+           dok.__skrapSenasteMutation = performance.now();
+         });
+         mo.observe(dok, {childList: true, subtree: true, attributes: true, characterData: true});
+         dok.__skrapDomObserver = mo;
+         return 0;
+       }
+       return performance.now() - dok.__skrapSenasteMutation;
+     })()",
+    bygg_dokument_js(iframe)
+  )
+}
+
+#' Är sidan färdigladdad och DOM:en oförändrad sedan en stund? (intern)
+#'
+#' @param skrap Ett objekt skapat av starta_skrapsession().
+#' @param sekunder Hur länge DOM:en ska ha varit oförändrad.
+#' @param iframe Vidarebefordras till bygg_dokument_js().
+#' @return TRUE/FALSE. FALSE även om sidan inte svarar (navigering pågår).
+sidan_ar_lugn <- function(skrap, sekunder, iframe = NULL) {
+  js <- sprintf("document.readyState === 'complete' ? %s : 0", js_dom_tystnad(iframe))
+  tystnad_ms <- tryCatch(kor_js(skrap, js), error = function(e) NULL)
+  is.numeric(tystnad_ms) && tystnad_ms >= sekunder * 1000
 }
 
 #' Vänta in en eventuell sidladdning efter ett klick (intern)
@@ -2847,9 +2892,10 @@ unikt_filnamn <- function(fil) {
 #'
 #' Motsvarigheten till Playwrights `expect_download()`. Ställer in en
 #' nedladdningsmapp, kör den kod som triggar nedladdningen (t.ex. ett klick
-#' på en exportknapp), och pollar sedan mappen tills en fil dyker upp eller
-#' uppdateras och slutar växa i storlek (dvs. Chrome/Edge är klar med att
-#' skriva den).
+#' på en exportknapp), och väntar sedan tills webbläsaren rapporterar att
+#' nedladdningen är klar och filen finns i mappen. Kommer ingen sådan
+#' rapport räknas filen istället som klar när den slutat växa i storlek (se
+#' `stabil_tid`).
 #'
 #' Chrome/Edge sparar ofdärdiga nedladdningar med ändelsen `.crdownload`
 #' (eller `.tmp`) tills de är klara — dessa ignoreras vid sökningen efter
@@ -2879,7 +2925,8 @@ unikt_filnamn <- function(fil) {
 #' @param timeout Max antal sekunder att vänta på att nedladdningen dyker
 #'   upp och blir klar.
 #' @param stabil_tid Antal sekunder filstorleken måste vara oförändrad
-#'   innan filen räknas som klar. Höj vid stora filer på långsamma nät.
+#'   innan filen räknas som klar. Används bara som reserv, om webbläsaren
+#'   inte själv rapporterar att nedladdningen är klar.
 #' @param unikt_namn Om TRUE (default), döp om den nedladdade filen så den
 #'   får ett eget, unikt namn (`_1`, `_2`, ... före filändelsen) istället
 #'   för att riskera att skrivas över av en senare nedladdning med samma,
@@ -2936,6 +2983,9 @@ hamta_nedladdning <- function(skrap,
   info_innan <- suppressWarnings(file.info(filer_innan))
   mtid_innan <- stats::setNames(as.numeric(info_innan$mtime), filer_innan)
 
+  lyssnare <- lyssna_pa_nedladdningar(skrap)
+  on.exit(lyssnare$stang(), add = TRUE)
+
   trigger()
 
   start <- Sys.time()
@@ -2950,6 +3000,9 @@ hamta_nedladdning <- function(skrap,
       )
     }
 
+    # Avlases FORE mappen: ar nedladdningen klar har ligger filen garanterat
+    # fardig i listningen nedan.
+    klar_enligt_webblasaren <- lyssnare$klar()
     alla_filer <- list.files(nedladdningsmapp, full.names = TRUE)
     if (!is.null(monster)) {
       alla_filer <- alla_filer[grepl(monster, alla_filer)]
@@ -2979,24 +3032,69 @@ hamta_nedladdning <- function(skrap,
         if (is.null(stabil_sedan)) {
           stabil_sedan <- Sys.time()
         }
-        if (as.numeric(difftime(Sys.time(), stabil_sedan, units = "secs")) >= stabil_tid) {
-          if (isTRUE(unikt_namn)) {
-            ny_fil <- unikt_filnamn(fil)
-            if (!identical(ny_fil, fil)) {
-              file.rename(fil, ny_fil)
-              fil <- ny_fil
-            }
-          }
-          return(fil)
-        }
       } else {
         senast_storlek <- storlek
         stabil_sedan <- NULL
       }
+
+      storlek_stabil <- !is.null(stabil_sedan) &&
+        as.numeric(difftime(Sys.time(), stabil_sedan, units = "secs")) >= stabil_tid
+      if (klar_enligt_webblasaren || storlek_stabil) {
+        if (isTRUE(unikt_namn)) {
+          ny_fil <- unikt_filnamn(fil)
+          if (!identical(ny_fil, fil)) {
+            file.rename(fil, ny_fil)
+            fil <- ny_fil
+          }
+        }
+        return(fil)
+      }
     }
-    
-    Sys.sleep(0.3)
+
+    lyssnare$vanta(0.3)
   }
+}
+
+#' Lyssna på webbläsarens egna nedladdningshändelser (intern)
+#'
+#' Kräver att `stall_in_nedladdningsmapp()` körts (den slår på händelserna).
+#' Går det inte att lyssna rapporteras aldrig något som klart, och
+#' `hamta_nedladdning()` faller tillbaka på filstorleken.
+#'
+#' @param skrap Ett objekt skapat av starta_skrapsession().
+#' @return En lista med funktionerna `klar()` (TRUE när minst en
+#'   nedladdning är klar och ingen pågår), `vanta(sekunder)` (väntar, men
+#'   avbryter så fort en nedladdning avslutas) och `stang()`.
+lyssna_pa_nedladdningar <- function(skrap) {
+  status <- character()
+  avregistrera <- list()
+  tryCatch({
+    avregistrera$start <- skrap$chrom$Browser$downloadWillBegin(
+      callback_ = function(e) status[[e$guid]] <<- "inProgress"
+    )
+    avregistrera$progress <- skrap$chrom$Browser$downloadProgress(
+      callback_ = function(e) status[[e$guid]] <<- e$state
+    )
+  }, error = function(e) NULL)
+
+  antal_avslutade <- function() sum(status != "inProgress")
+
+  list(
+    klar = function() any(status == "completed") && !any(status == "inProgress"),
+    vanta = function(sekunder) {
+      if (length(avregistrera) == 0) return(Sys.sleep(sekunder))
+      innan <- antal_avslutade()
+      slut <- Sys.time() + sekunder
+      repeat {
+        kvar <- as.numeric(difftime(slut, Sys.time(), units = "secs"))
+        if (kvar <= 0 || antal_avslutade() > innan) break
+        # chromote levererar handelser via en egen later-loop, som bara gar
+        # framat nar den pumpas.
+        later::run_now(kvar, loop = skrap$chrom$get_child_loop())
+      }
+    },
+    stang = function() for (f in avregistrera) try(f(), silent = TRUE)
+  )
 }
 
 #' Ladda ner flera filer via länkar/knappar som matchar ett sökord

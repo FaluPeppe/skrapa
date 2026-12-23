@@ -13,7 +13,8 @@ klicka_robust(
   timeout_per_kandidat = 5,
   dom_stabil_tid = 0.3,
   iframe = NULL,
-  varna_om_fallback = TRUE
+  varna_om_fallback = TRUE,
+  forsprang = 1
 )
 }
 \arguments{
@@ -29,12 +30,10 @@ ordning.}
 \item{timeout}{Max antal sekunder att vänta på att en sidladdning blir
 klar, EFTER ett lyckat klick.}
 
-\item{timeout_per_kandidat}{Max antal sekunder att vänta på att VARJE
-enskild kandidat dyker upp, innan nästa provas. Default 5 - lägre än
-motsvarande ensam-funktioners default (10), eftersom en kandidat som
-inte finns ska hinna ge vika för nästa utan att den sammanlagda
-väntetiden (kandidater × timeout_per_kandidat i värsta fall) blir
-orimligt lång.}
+\item{timeout_per_kandidat}{Max antal sekunder att vänta på elementet, per
+kandidat i listan - tre kandidater ger alltså högst 15 sekunder
+totalt med default 5. Är också längsta tiden förstahandskandidaten
+får för sig själv, se \code{forsprang}.}
 
 \item{dom_stabil_tid}{Vidarebefordras till vanta_pa_sidladdning() - se
 dokumentationen där.}
@@ -46,6 +45,13 @@ de antas peka på samma fysiska element i samma dokument.}
 \item{varna_om_fallback}{Om TRUE (default), skriv en varning
 (\code{warning()}) om den första kandidaten INTE var den som träffade -
 ett tecken på att sidan blivit instabil just där.}
+
+\item{forsprang}{Antal sekunder som förstahandskandidaten får för sig själv
+innan även de övriga provas (därefter provas alla om och om igen, i
+turordning). Försprånget förlängs, upp till \code{timeout_per_kandidat}, så
+länge sidan laddas eller dess DOM ändras - annars kunde en mer osäker
+kandidat hinna träffa fel element på en långsam sida. Default 1. Höj
+om en reservkandidat träffar trots att den första dyker upp senare.}
 }
 \value{
 Index (osynligt) för den kandidat som träffade. Kastar fel om

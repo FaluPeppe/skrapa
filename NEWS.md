@@ -1,3 +1,16 @@
+# skrapa 0.17.5
+
+Kortare väntetider:
+
+- `hamta_nedladdning()` går vidare så fort webbläsaren rapporterar att
+  nedladdningen är klar, istället för att vänta tills filstorleken varit
+  oförändrad i `stabil_tid` sekunder. Det senare används bara som reserv.
+- `klicka_robust()` provar även de övriga kandidaterna efter ungefär en
+  sekund (nytt argument `forsprang`), istället för att vänta ut
+  förstahandskandidaten i 5 sekunder. Försprånget förlängs så länge sidan
+  laddas eller ändras.
+- `starta_skrapsession()` kontrollerar oftare om webbläsaren är igång.
+
 # skrapa 0.17.4
 
 - `hamta_qlik_hyperkub()` begärde fler celler än Qlik tillåter (högst

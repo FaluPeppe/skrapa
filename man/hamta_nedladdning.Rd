@@ -32,7 +32,8 @@ samtidigt och bara en är den du vill ha.}
 upp och blir klar.}
 
 \item{stabil_tid}{Antal sekunder filstorleken måste vara oförändrad
-innan filen räknas som klar. Höj vid stora filer på långsamma nät.}
+innan filen räknas som klar. Används bara som reserv, om webbläsaren
+inte själv rapporterar att nedladdningen är klar.}
 
 \item{unikt_namn}{Om TRUE (default), döp om den nedladdade filen så den
 får ett eget, unikt namn (\code{_1}, \code{_2}, ... före filändelsen) istället
@@ -46,9 +47,10 @@ Sökvägen till den nedladdade (ev. omdöpta) filen.
 \description{
 Motsvarigheten till Playwrights \code{expect_download()}. Ställer in en
 nedladdningsmapp, kör den kod som triggar nedladdningen (t.ex. ett klick
-på en exportknapp), och pollar sedan mappen tills en fil dyker upp eller
-uppdateras och slutar växa i storlek (dvs. Chrome/Edge är klar med att
-skriva den).
+på en exportknapp), och väntar sedan tills webbläsaren rapporterar att
+nedladdningen är klar och filen finns i mappen. Kommer ingen sådan
+rapport räknas filen istället som klar när den slutat växa i storlek (se
+\code{stabil_tid}).
 }
 \details{
 Chrome/Edge sparar ofdärdiga nedladdningar med ändelsen \code{.crdownload}
