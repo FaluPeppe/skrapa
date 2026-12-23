@@ -1,3 +1,12 @@
+# skrapa 0.18.0
+
+- Ny funktion `testa_skript()`: provkör ett inspelat skript, som standard
+  två gånger i nya webbläsare, och skriver ut en städad version.
+  Kandidater i `klicka_robust()` som inte fungerar tas bort, och
+  `fil_N`-block flyttas till de klick som faktiskt ger en fil. Frågar
+  först om något klick ser ut att skicka in eller ändra något på
+  webbplatsen, och igen innan det upprepas om data faktiskt skickades.
+
 # skrapa 0.17.5
 
 Kortare väntetider:

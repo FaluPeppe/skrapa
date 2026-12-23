@@ -59,8 +59,26 @@ klass+text → DOM-position som sista utväg - ju tidigare i den listan,
 desto stabilare blir raden mellan olika körningar. Hittades fler än en
 av dessa blir raden `klicka_robust(skrap, list(...))` istället för en
 enkel `klicka_via_*()`-rad - den provar kandidaterna i tur och ordning
-och skriver ut vilken som faktiskt träffade, så du kan trimma bort
-onödiga kandidater längre fram (se `?klicka_robust`).
+och skriver ut vilken som faktiskt träffade.
+
+### Testa och städa det inspelade skriptet
+
+Med skriptet kvar i urklipp, kör:
+
+```r
+testa_skript()                       # eller testa_skript("mitt_skript.R")
+```
+
+Skriptet körs då två gånger i nya webbläsare. Kandidater som inte
+fungerar tas bort, och `fil_N`-block som inte gav någon fil packas upp
+eller flyttas till klicket som gjorde det. Den städade versionen skrivs ut
+i konsolen och kopieras till urklipp. En fil ändras aldrig.
+
+**Klicken utförs på riktigt.** Att välja, söka och ladda ner går bra att
+upprepa, men ett skript som skickar in eller ändrar något gör det en gång
+per körning. `testa_skript()` ber om bekräftelse när ett klick ser ut att
+göra det, men kan inte upptäcka alla sådana fall. Använd
+`testa_skript(antal = 1)` om inget får göras två gånger.
 
 Detta är det rekommenderade sättet att börja - även om du tänker skriva
 om eller finslipa skriptet för hand efteråt, sparar det mycket tid att

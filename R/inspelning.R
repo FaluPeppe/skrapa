@@ -1585,9 +1585,9 @@ generera_skript <- function(handelser, url = NULL,
     }
     lank <- if (is.na(rad$href)) "okänd" else rad$href
     sprintf(
-      '# OBS: detta klick %s - kontrollera att det faktiskt laddar ner en\n# fil. Flera sådana klick i rad betyder ofta ett tvåstegsflöde (t.ex.\n# en meny som öppnas följt av det riktiga formatvalet) snarare än\n# ALTERNATIVA metoder för samma fil - ta i så fall bort\n# hamta_nedladdning()-inslagningen kring de steg som bara öppnar något\n# (ett rent klick räcker där) och behåll den bara kring steget som\n# faktiskt producerar en fil. tryCatch() nedan gör att skriptet\n# fortsätter även om just det här klicket inte gav någon fil, istället\n# för att hela skriptet stannar.\nfil_%d <- tryCatch(\n  hamta_nedladdning(\n    skrap,\n    trigger = function() {\n      %s\n    },\n    nedladdningsmapp = nedladdningsmapp\n  ),\n  error = function(e) {\n    message("[fil_%d] Det har klicket gav INGEN nedladdning (", conditionMessage(e), ") - fortsatter till nasta del av skriptet.")\n    NULL\n  }\n)  # OBS: satt monster (t.ex. "\\\\.xlsx$") om flera filtyper kan laddas ner. Länk: %s',
+      '# OBS: detta klick %s - kontrollera att det faktiskt laddar ner en\n# fil. Flera sådana klick i rad betyder ofta ett tvåstegsflöde (t.ex.\n# en meny som öppnas följt av det riktiga formatvalet) snarare än\n# ALTERNATIVA metoder för samma fil - ta i så fall bort\n# hamta_nedladdning()-inslagningen kring de steg som bara öppnar något\n# (ett rent klick räcker där) och behåll den bara kring steget som\n# faktiskt producerar en fil. tryCatch() nedan gör att skriptet\n# fortsätter även om just det här klicket inte gav någon fil, istället\n# för att hela skriptet stannar.\n%s  # OBS: satt monster (t.ex. "\\\\.xlsx$") om flera filtyper kan laddas ner. Länk: %s',
       if (har_facit) "sags faktiskt ge en fil under inspelningen" else "har identifierats som en TROLIG nedladdning (inte helt säker)",
-      rad$nedladdning_nr, gsub("\n", "\n      ", uttryck), rad$nedladdning_nr, lank
+      wrappa_nedladdning(uttryck, paste0("fil_", rad$nedladdning_nr)), lank
     )
   }
 
@@ -1612,9 +1612,8 @@ generera_skript <- function(handelser, url = NULL,
     "# Klick där flera identifierare (id/aria-label/title/text/klass) visade",
     "# sig unika vid inspelningen blir klicka_robust(skrap, list(...)) -",
     "# den provar kandidaterna i tur och ordning och skriver ut (message())",
-    "# vilken som faktiskt träffade. Kör skriptet några gånger: visar det sig",
-    "# att samma kandidat alltid vinner kan du trimma raden till en enkel",
-    "# klicka_via_id()/klicka_via_text()-rad istället - se ?klicka_robust.",
+    "# vilken som faktiskt träffade. testa_skript() provkör skriptet, tar bort",
+    "# kandidater som inte fungerar och rättar till nedladdningarna nedan.",
     "#",
     "# fil_N <- tryCatch(hamta_nedladdning(...), error = ...) läggs bara in",
     "# runt klick där en fil faktiskt sågs dyka upp i nedladdningsmappen",
@@ -1695,6 +1694,73 @@ ar_tempfil <- function(sokvag) {
   namn <- basename(sokvag)
   grepl("\\.(crdownload|tmp|partial|download)$", namn, ignore.case = TRUE) |
     grepl("^(~\\$|\\.~lock)", namn)
+}
+
+#' Slå in ett klick i hamta_nedladdning() och tryCatch() (intern)
+#'
+#' @param klick Koden för klicket.
+#' @param namn Variabelnamnet filens sökväg sparas i.
+#' @param mapp Koden för nedladdningsmappen.
+#' @return Kod som en textsträng.
+wrappa_nedladdning <- function(klick, namn, mapp = "nedladdningsmapp") {
+  paste0(
+    namn, " <- tryCatch(\n  hamta_nedladdning(\n    skrap,\n    trigger = function() {\n      ",
+    gsub("\n", "\n      ", klick, fixed = TRUE),
+    "\n    },\n    nedladdningsmapp = ", mapp, "\n  ),\n  error = function(e) {\n    message(\"[", namn,
+    "] Det har klicket gav INGEN nedladdning (\", conditionMessage(e), \") - fortsatter till nasta del av skriptet.\")\n    NULL\n  }\n)"
+  )
+}
+
+#' Kopiera ett skript till urklipp och berätta hur det gick (intern)
+#'
+#' @param skript Skriptet som en textsträng.
+#' @return Inget (osynligt TRUE/FALSE: om kopieringen lyckades).
+kopiera_till_urklipp <- function(skript) {
+  # clipr::write_clip() ger (pa Windows, via utils::writeClipboard())
+  # ibland en VARNING istallet for ett fel om urklipp tillfalligt ar
+  # upptaget av ett annat program (t.ex. en urklippshanterare, RStudios
+  # egen viewer, eller en antivirusprodukt som haller det kort) - koden
+  # fortsatte da och pastod felaktigt att kopieringen lyckats. Fangar nu
+  # upp varningen, gor ett andra forsok efter en kort paus, och rapporterar
+  # arligt om det fortfarande inte gick.
+  forsok_kopiera <- function() {
+    lyckades <- TRUE
+    withCallingHandlers(
+      clipr::write_clip(skript),
+      warning = function(w) {
+        lyckades <<- FALSE
+        invokeRestart("muffleWarning")
+      }
+    )
+    lyckades
+  }
+
+  kopierat <- FALSE
+  if (rlang::is_installed("clipr") && clipr::clipr_available()) {
+    kopierat <- tryCatch(forsok_kopiera(), error = function(e) FALSE)
+    if (!kopierat) {
+      Sys.sleep(0.3)
+      kopierat <- tryCatch(forsok_kopiera(), error = function(e) FALSE)
+    }
+  }
+
+  if (kopierat) {
+    message("Skriptet ovan är kopierat till urklipp.")
+  } else if (rlang::is_installed("clipr") && clipr::clipr_available()) {
+    message(
+      "Skriptet ovan kunde INTE kopieras till urklipp - urklipp var ",
+      "(aven efter ett andra forsok) upptaget av ett annat program ",
+      "(t.ex. en urklippshanterare eller antivirusprodukt). Kopiera ",
+      "manuellt fran konsolen ovan."
+    )
+  } else {
+    message(
+      "Skriptet ovan kunde INTE kopieras till urklipp (paketet 'clipr' ",
+      "saknas eller urklipp är otillgängligt i den här miljön) - kopiera ",
+      "manuellt från konsolen ovan."
+    )
+  }
+  invisible(kopierat)
 }
 
 #' Koppla ihop nyupptäckta färdiga filer med de klick som orsakade dem (internt)
@@ -2209,50 +2275,7 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
 
       cat(skript, "\n")
 
-      # clipr::write_clip() ger (pa Windows, via utils::writeClipboard())
-      # ibland en VARNING istallet for ett fel om urklipp tillfalligt ar
-      # upptaget av ett annat program (t.ex. en urklippshanterare, RStudios
-      # egen viewer, eller en antivirusprodukt som haller det kort) - koden
-      # fortsatte da och pastod felaktigt att kopieringen lyckats. Fangar nu
-      # upp varningen, gor ett andra forsok efter en kort paus, och rapporterar
-      # arligt om det fortfarande inte gick.
-      forsok_kopiera <- function() {
-        lyckades <- TRUE
-        withCallingHandlers(
-          clipr::write_clip(skript),
-          warning = function(w) {
-            lyckades <<- FALSE
-            invokeRestart("muffleWarning")
-          }
-        )
-        lyckades
-      }
-
-      kopierat <- FALSE
-      if (rlang::is_installed("clipr") && clipr::clipr_available()) {
-        kopierat <- tryCatch(forsok_kopiera(), error = function(e) FALSE)
-        if (!kopierat) {
-          Sys.sleep(0.3)
-          kopierat <- tryCatch(forsok_kopiera(), error = function(e) FALSE)
-        }
-      }
-
-      if (kopierat) {
-        message("Skriptet ovan är kopierat till urklipp.")
-      } else if (rlang::is_installed("clipr") && clipr::clipr_available()) {
-        message(
-          "Skriptet ovan kunde INTE kopieras till urklipp - urklipp var ",
-          "(aven efter ett andra forsok) upptaget av ett annat program ",
-          "(t.ex. en urklippshanterare eller antivirusprodukt). Kopiera ",
-          "manuellt fran konsolen ovan."
-        )
-      } else {
-        message(
-          "Skriptet ovan kunde INTE kopieras till urklipp (paketet 'clipr' ",
-          "saknas eller urklipp är otillgängligt i den här miljön) - kopiera ",
-          "manuellt från konsolen ovan."
-        )
-      }
+      kopiera_till_urklipp(skript)
 
       shiny::stopApp(skript)
     }
