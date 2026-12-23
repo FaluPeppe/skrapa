@@ -1160,6 +1160,8 @@ generera_rad <- function(rad) {
     if (length(kandidater) > 0 && length(sokvagar) > 1) {
       sokvagar <- sokvagar[1]
     }
+    # Sokvagen till ett element med eget id ar bara "#id" - redan en kandidat.
+    sokvagar <- setdiff(sokvagar, unlist(purrr::map(kandidater, "css")))
     for (sv in sokvagar) {
       kandidater[[length(kandidater) + 1]] <- list(
         typ = "css", css = sv,
@@ -1920,7 +1922,16 @@ bearbeta_nedladdningshandelser <- function(ko, handelser, nedladdningar) {
 #'   (inte en bokstavlig sökväg) i det genererade skriptet, så det även
 #'   fungerar på en annan dator. Ange en egen sökväg för att istället
 #'   använda (och lägga in bokstavligt) just den mappen.
-#' @param ... Vidarebefordras till starta_skrapsession() (t.ex. browser_path).
+#' @param testa_fardigt_skript Om TRUE (default), fråga när inspelningen är klar om
+#'   skriptet ska testas direkt med [testa_skript()]. Svarar du ja returneras
+#'   (och kopieras till urklipp) den städade versionen istället. Går testet
+#'   inte att genomföra behålls det inspelade skriptet. FALSE hoppar över
+#'   frågan och testet.
+#' @param ... Vidarebefordras till starta_skrapsession() (t.ex. browser_path),
+#'   både vid inspelningen och testet.
+#'
+#' @return Skriptet som en textsträng (osynligt), eller NULL om du tryckte
+#'   Cancel.
 #'
 #' @examples
 #' \dontrun{
@@ -1928,7 +1939,8 @@ bearbeta_nedladdningshandelser <- function(ko, handelser, nedladdningar) {
 #' cat(skript)
 #' }
 #' @export
-inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
+inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL,
+                                     testa_fardigt_skript = TRUE, ...) {
   rlang::check_installed(
     c("shiny", "miniUI", "dplyr", "tibble", "purrr"),
     reason = "for att kora inspelningsgadgeten (inspelningsgadget_starta())"
@@ -2290,5 +2302,9 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
     })
   }
   
-  shiny::runGadget(ui, server, viewer = shiny::paneViewer())
+  skript <- shiny::runGadget(ui, server, viewer = shiny::paneViewer())
+  if (isTRUE(testa_fardigt_skript) && !is.null(skript)) {
+    skript <- erbjud_test(skript, ...)
+  }
+  invisible(skript)
 }

@@ -153,3 +153,28 @@ test_that("las_in_skript laser fil och text, och saknad fil ger tydligt fel", {
   expect_identical(las_in_skript(c("a", "b")), "a\nb")
   expect_error(las_in_skript("finns_inte.R"), "Hittar inte filen")
 })
+
+test_that("erbjud_test behaller inspelningen vid nej, fel och avbrott", {
+  skript <- "klicka_via_id(skrap, '#a')"
+  svar <- TRUE
+  testa <- function(skript, ...) "stadat"
+  local_mocked_bindings(
+    fraga_ja_nej = function(fraga) svar,
+    testa_skript = function(skript, ...) testa(skript, ...)
+  )
+  expect_message(ut <- erbjud_test(skript), "Klicken görs på riktigt")
+  expect_identical(ut, "stadat")
+
+  testa <- function(skript, ...) list(...)
+  expect_identical(suppressMessages(erbjud_test(skript, browser_path = "x")), list(browser_path = "x"))
+  testa <- function(skript, ...) NULL
+  expect_identical(suppressMessages(erbjud_test(skript)), skript)
+  testa <- function(skript, ...) stop("natet nere")
+  expect_message(ut <- erbjud_test(skript), "natet nere")
+  expect_identical(ut, skript)
+
+  testa <- function(skript, ...) stop("ska inte koras")
+  svar <- FALSE
+  expect_identical(suppressMessages(erbjud_test(skript)), skript)
+  expect_no_message(expect_identical(erbjud_test("a <- 1"), "a <- 1"))
+})
