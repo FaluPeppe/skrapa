@@ -1485,7 +1485,8 @@ grupp_upprepade_klick <- function(rader) {
 #' ingen fil observerades faktiskt dyka upp under inspelningen) wrappas
 #' INTE automatiskt - bara en `# OBS:`-kommentar läggs till, eftersom
 #' detta oftast är ett menyöppnande mellansteg snarare än själva
-#' nedladdningen. Saknas `nedladdning_bekraftad`-kolumnen helt (t.ex.
+#' nedladdningen. Detsamma gäller klick vars nedladdning påbörjades men
+#' avbröts innan någon fil blev klar. Saknas `nedladdning_bekraftad`-kolumnen helt (t.ex.
 #' handredigerade/ihopklistrade omgångar, inte från gadgeten) faller
 #' funktionen tillbaka på den osäkrare textgissningen rakt av.
 #'
@@ -1563,6 +1564,14 @@ generera_skript <- function(handelser, url = NULL,
       return(uttryck)
     }
     if (!isTRUE(rad$ska_wrappas)) {
+      if (har_facit && !is.na(rad$nedladdning_guid %||% NA)) {
+        return(paste0(
+          uttryck,
+          "\n# OBS: klicket startade en nedladdning under inspelningen, men den",
+          "\n# avbröts innan någon fil blev klar. Wrappa klicket manuellt i",
+          "\n# hamta_nedladdning() om det ska ge en fil - se ?hamta_nedladdning."
+        ))
+      }
       # Flaggades av troligNedladdning() men ingen fil observerades under
       # inspelningen (bara relevant när har_facit - annars hade raden
       # redan wrappats ovan) - sannolikt ett menyöppnande mellansteg.
@@ -1724,12 +1733,20 @@ ar_tempfil <- function(sokvag) {
 #'   `fonster_sek`, eftersom en flagga bara är en rimlig förtursregel när
 #'   den är färsk; är den gammal är det senaste klicket oavsett flagga en
 #'   säkrare gissning.
-#' @return `handelser`, med `nedladdning_bekraftad` uppdaterad för de klick
-#'   som krediterades.
+#' @param guid Webbläsarens guid för nedladdningen. Sparas i kolumnen
+#'   `nedladdning_guid` på det krediterade klicket, så att krediten kan
+#'   återkallas om nedladdningen avbryts (se
+#'   `bearbeta_nedladdningshandelser()`). Default NA: kolumnen rörs inte.
+#' @return `handelser`, med `nedladdning_bekraftad` (och `nedladdning_guid`)
+#'   uppdaterad för de klick som krediterades.
 #' @keywords internal
 bekrafta_nedladdningar <- function(handelser, antal_nya, observerad_ms,
-                                    fonster_sek = 120, trolig_fonster_sek = 15) {
+                                    fonster_sek = 120, trolig_fonster_sek = 15,
+                                    guid = NA_character_) {
   if (antal_nya == 0 || nrow(handelser) == 0) return(handelser)
+  if (!is.na(guid) && !"nedladdning_guid" %in% names(handelser)) {
+    handelser$nedladdning_guid <- NA_character_
+  }
   purrr::reduce(seq_len(antal_nya), .init = handelser, function(df, i) {
     pool <- which(
       df$hantelse == "click" & is.na(df$nedladdning_bekraftad) &
@@ -1741,6 +1758,7 @@ bekrafta_nedladdningar <- function(handelser, antal_nya, observerad_ms,
     if (length(troliga) > 0) pool <- troliga
     vald <- pool[which.max(df$tid[pool])]
     df$nedladdning_bekraftad[vald] <- TRUE
+    if (!is.na(guid)) df$nedladdning_guid[vald] <- guid
     df
   })
 }
@@ -1759,9 +1777,15 @@ bekrafta_nedladdningar <- function(handelser, antal_nya, observerad_ms,
 #' `progress`-händelse (bara `completed`/`canceled` köas - se
 #' `downloadProgress`-callbacken) uppdaterar bara statusen för ett redan
 #' känt guid; saknas guidet (progress utan föregående start, borde
-#' normalt inte inträffa) görs ingenting. En `canceled`-nedladdning
-#' behåller sin kredit (klicket skedde trots allt, oavsett om
-#' nedladdningen senare avbröts).
+#' normalt inte inträffa) görs ingenting.
+#'
+#' En `canceled`-nedladdning gav aldrig någon fil, så klickets kredit
+#' återkallas - annars får det genererade skriptet fler `fil_N`-block än
+#' det finns filer. `nedladdning_bekraftad` återställs till NA (inte
+#' FALSE), så att klicket kan krediteras på nytt om webbläsaren startar om
+#' samma nedladdning under ett nytt guid. `nedladdning_guid` behålls som
+#' spår av att en nedladdning påbörjades - `generera_skript()` använder det
+#' för att lägga till en `# OBS:`-kommentar.
 #'
 #' @param ko En lista händelser, var och en en lista med `typ` ("start"
 #'   eller "progress"), `guid`, `filnamn`, `status`, `ms` (ms sedan
@@ -1781,13 +1805,16 @@ bearbeta_nedladdningshandelser <- function(ko, handelser, nedladdningar) {
         filnamn = if (is.null(h$filnamn)) NA_character_ else h$filnamn,
         status = NA_character_
       ))
-      handelser <- bekrafta_nedladdningar(handelser, 1, h$ms)
+      handelser <- bekrafta_nedladdningar(handelser, 1, h$ms, guid = h$guid)
     } else if (identical(h$typ, "progress")) {
       idx <- which(nedladdningar$guid == h$guid)
       if (length(idx) == 0) next
       nedladdningar$status[idx] <- h$status
       if (identical(h$status, "canceled")) {
         message("[inspelning] en nedladdning avbröts (guid ", h$guid, ")")
+        if ("nedladdning_guid" %in% names(handelser)) {
+          handelser$nedladdning_bekraftad[handelser$nedladdning_guid %in% h$guid] <- NA
+        }
       }
     }
   }
@@ -1963,7 +1990,7 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL, ...) {
         etikett = character(), etikett_antal = double(),
         title = character(), title_antal = double(),
         href = character(), nedladdning = logical(), markerad = logical(),
-        nedladdning_bekraftad = logical()
+        nedladdning_bekraftad = logical(), nedladdning_guid = character()
       )
     )
     

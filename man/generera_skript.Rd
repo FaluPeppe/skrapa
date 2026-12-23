@@ -45,6 +45,8 @@ ner"/"Exportera"/"Download" i elementets text/aria-label/title, men ingen
 fil observerades faktiskt dyka upp under inspelningen) wrappas INTE
 automatiskt - bara en \verb{# OBS:}-kommentar läggs till, eftersom detta
 oftast är ett menyöppnande mellansteg snarare än själva nedladdningen.
+Detsamma gäller klick vars nedladdning påbörjades men avbröts innan någon
+fil blev klar.
 Saknas \code{nedladdning_bekraftad}-kolumnen helt (t.ex.
 handredigerade/ihopklistrade omgångar, inte från gadgeten) faller
 funktionen tillbaka på den osäkrare textgissningen rakt av.
