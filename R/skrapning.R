@@ -3232,6 +3232,7 @@ loggning_initiera <- function(verbose = TRUE, tid_start = Sys.time()) {
 #'   JSON-sträng: antingen `{rader, data}` eller `{fel}`.
 bygg_qlik_hyperkub_js <- function(dimensioner, matt) {
   rlang::check_installed("jsonlite")
+  bredd <- length(dimensioner) + 1
 
   def <- list(
     qInfo = list(qType = "r_uttag"),
@@ -3243,8 +3244,9 @@ bygg_qlik_hyperkub_js <- function(dimensioner, matt) {
       qSuppressZero = FALSE,
       qInitialDataFetch = list(list(
         qTop = 0, qLeft = 0,
-        qWidth = length(dimensioner) + 1,
-        qHeight = 10000
+        qWidth = bredd,
+        # Qlik tillater hogst 10 000 celler (rader x kolumner) per hamtning.
+        qHeight = 10000 %/% bredd
       ))
     )
   )
@@ -3320,6 +3322,9 @@ bygg_qlik_hyperkub_js <- function(dimensioner, matt) {
 #'
 #' @return En tibble med en kolumn per `dimensioner` plus en `varde`-kolumn
 #'   för `matt`, en rad per unik kombination som Qlik-appen returnerar.
+#'   Alla kolumner är text. Qlik tillåter högst 10 000 celler per hämtning
+#'   (t.ex. 2 500 rader med tre dimensioner) - ger urvalet fler rader än så
+#'   kastas ett fel.
 #'
 #' @examples
 #' \dontrun{
@@ -3361,11 +3366,14 @@ hamta_qlik_hyperkub <- function(skrap, dimensioner, matt, timeout = 30, interval
   if (!is.null(svar$fel)) {
     stop("Qlik-fel vid hamtning av hyperkub: ", svar$fel)
   }
+  if (svar$rader == 0) {
+    svar$data <- matrix(character(), ncol = length(dimensioner) + 1)
+  }
   if (svar$rader > nrow(svar$data)) {
     stop(
-      "Qlik-hyperkuben har fler rader (", svar$rader, ") an som hamtades (",
-      nrow(svar$data), ") - hoj qHeight i bygg_qlik_hyperkub_js() om detta ",
-      "hander ofta."
+      "Qlik-hyperkuben har fler rader (", svar$rader, ") an som gar att hamta ",
+      "pa en gang (", nrow(svar$data), "). Begransa urvalet i matt-uttrycket ",
+      "(set-analys) och hamta i flera omgangar."
     )
   }
 

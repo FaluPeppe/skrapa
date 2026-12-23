@@ -1,3 +1,11 @@
+# skrapa 0.17.4
+
+- `hamta_qlik_hyperkub()` begärde fler celler än Qlik tillåter (högst
+  10 000 per hämtning) så fort minst en dimension angavs. Antalet rader
+  anpassas nu efter antalet kolumner. Ett urval utan träffar ger en tom
+  tibble istället för ett kryptiskt fel.
+- `ar_instabil_identifierare()` returnerar en vektor utan namn.
+
 # skrapa 0.17.3
 
 - `inspelningsgadget_starta()`: en nedladdning som påbörjas men avbryts

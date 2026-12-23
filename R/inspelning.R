@@ -120,7 +120,7 @@ ar_instabil_identifierare <- function(x, extra_monster = NULL) {
   vapply(x, function(v) {
     if (is.na(v) || !nzchar(v)) return(FALSE)
     any(vapply(monster, function(m) grepl(m, v, perl = TRUE), logical(1)))
-  }, logical(1))
+  }, logical(1), USE.NAMES = FALSE)
 }
 
 # --- 1. Injicera inspelnings-JS --------------------------------------------
