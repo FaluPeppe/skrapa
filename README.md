@@ -88,22 +88,19 @@ göra det, men kan inte upptäcka alla sådana fall. Använd
 
 ### Inloggning och lösenord
 
-Lösenord sparas aldrig i inspelningen. Loggar du in, och har paketet
-keyring installerat, får du efter **Done** välja en post i keyring (eller
-spara en ny). Skriptet hämtar då uppgifterna därifrån:
+Lösenord sparas aldrig i inspelningen. Loggar du in får du efter **Done**
+välja en post i keyring (eller spara en ny), som skriptet hämtar
+uppgifterna från:
 
 ```r
 textruta_inmatning(skrap, "#namn", hamta_keyring_anvandare("exempel"))
 textruta_inmatning(skrap, "#losenord", hamta_keyring_losenord("exempel"))
 ```
 
-Samma post måste finnas på varje dator som kör skriptet. Skapa den med
-`keyring::key_set("exempel", "ditt_användarnamn")`.
-
-Använder du inte keyring får skriptet istället raden
-`hamta_losenord("EXEMPEL_LOSENORD")`, som frågar efter lösenordet när
-skriptet körs. Slipp frågan genom att lägga `EXEMPEL_LOSENORD=...` i
-`.Renviron` (öppna med `usethis::edit_r_environ()`) och starta om R.
+Skriptet fungerar även för den som saknar posten eller paketet keyring. Då
+används miljövariablerna `EXEMPEL_ANVANDARE` och `EXEMPEL_LOSENORD` om de
+finns i `.Renviron` (öppna med `usethis::edit_r_environ()`), och annars
+frågar skriptet efter uppgifterna.
 
 ## Att skriva ett skript för hand
 

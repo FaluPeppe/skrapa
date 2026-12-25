@@ -48,11 +48,12 @@ När du trycker \strong{Done} skrivs det genererade skriptet ut i konsolen med
 eller är urklipp otillgängligt i miljön, skrivs bara ett meddelande om
 det istället, skriptet skrivs ut ändå).
 
-Loggar du in under inspelningen, och paketet keyring är installerat, får
-du först välja en post i keyring (eller spara en ny) som skriptet ska
-hämta användarnamn och lösenord från. Bara tjänster och användarnamn
-visas. Svarar du nej skrivs användarnamnet ut i klartext och lösenordet
-ersätts med \code{\link[=hamta_losenord]{hamta_losenord()}}.
+Loggar du in under inspelningen får du först välja en post i keyring
+(eller spara en ny) som skriptet ska hämta användarnamn och lösenord från.
+Bara tjänster och användarnamn visas. Utan paketet keyring kan skriptet
+istället fråga efter uppgifterna när det körs. Svarar du nej skrivs
+användarnamnet ut i klartext och lösenordet ersätts med
+\code{\link[=hamta_losenord]{hamta_losenord()}}.
 
 Stängs det synliga webbläsarfönstret manuellt (istället för att trycka
 Done/Cancel i gadgeten) upptäcks det automatiskt inom en halv sekund -

@@ -17,8 +17,9 @@ hamta_keyring_losenord(service, anvandare = NULL)
 användare.}
 }
 \value{
-Användarnamnet respektive lösenordet (osynligt). Fel om posten
-saknas, eller om tjänsten har flera användare och ingen är angiven.
+Användarnamnet respektive lösenordet (osynligt). Fel om tjänsten
+har flera användare och ingen är angiven, eller om uppgiften saknas
+och inte går att fråga efter.
 }
 \description{
 Läser en post i datorns nyckelring via paketet keyring, så att
@@ -29,6 +30,12 @@ funktionerna om du väljer en post när inspelningen är klar.
 \details{
 Skapa en post med \code{keyring::key_set("tjänst", "användarnamn")}, som
 frågar efter lösenordet i en dold ruta.
+
+Saknas posten, eller paketet keyring, läses uppgifterna istället från
+miljövariabler (för tjänsten \code{"exempel"}: \code{EXEMPEL_ANVANDARE} och
+\code{EXEMPEL_LOSENORD}). Finns inte de heller får du skriva in uppgifterna, se
+\code{\link[=hamta_losenord]{hamta_losenord()}}. Samma skript fungerar därför även för den som inte
+använder keyring.
 }
 \examples{
 \dontrun{
