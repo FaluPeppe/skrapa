@@ -1,6 +1,6 @@
 Package: skrapa
 Title: Verktyg för webbskrapning med chromote/selenider
-Version: 0.18.1
+Version: 0.18.2
 Authors@R:
     person("Peter", "Efternamn", email = "peter@example.se", role = c("aut", "cre"))
 Description: Samlade funktioner för att bygga och köra webbskrapningsskript
@@ -13,6 +13,7 @@ License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Imports:
+    askpass,
     chromote,
     httpuv,
     httr,

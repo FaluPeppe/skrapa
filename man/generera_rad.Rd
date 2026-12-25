@@ -4,10 +4,13 @@
 \alias{generera_rad}
 \title{Bygg ett R-uttryck (som text) för en enskild inspelad händelse}
 \usage{
-generera_rad(rad)
+generera_rad(rad, losenord_namn = "SKRAPA_LOSENORD")
 }
 \arguments{
 \item{rad}{En rad (som lista) från lasa_av_inspelning().}
+
+\item{losenord_namn}{Miljövariabeln som skrivs in i hamta_losenord() för
+lösenordsfält.}
 }
 \value{
 En textrad med R-kod, eller NA om händelsen ska hoppas över.

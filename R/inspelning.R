@@ -495,6 +495,17 @@ injicera_inspelning <- function(skrap) {
         return n;
       }
 
+      // Losenord ska aldrig lamna webblasaren. Kanner aven igen falt som en
+      // 'visa losenord'-knapp gjort om till vanlig text.
+      function arLosenord(el) {
+        if (!el.tagName || el.tagName.toLowerCase() !== 'input') return false;
+        if (el.type === 'password') return true;
+        return el.type === 'text' &&
+          /password|passwd|l.senord/i.test(
+            [el.autocomplete, el.name, el.id].join(' ')
+          );
+      }
+
       function beskriv(el) {
         var tag = el.tagName ? el.tagName.toLowerCase() : '';
         var text = (el.textContent || '').trim().slice(0, 200);
@@ -517,9 +528,9 @@ injicera_inspelning <- function(skrap) {
           klass: klass,
           text: text,
           namn: el.name || null,
-          typ: el.type || null,
-          varde: (tag === 'select' || tag === 'input' || tag === 'textarea')
-                   ? el.value : null,
+          typ: arLosenord(el) ? 'password' : (el.type || null),
+          varde: (tag === 'select' || tag === 'input' || tag === 'textarea') &&
+                   !arLosenord(el) ? el.value : null,
           vald_text: (tag === 'select' && el.selectedIndex >= 0)
                    ? el.options[el.selectedIndex].text : null,
           // el.checked ar redan det NYA tillstandet har - webblasaren
@@ -634,6 +645,11 @@ injicera_inspelning <- function(skrap) {
         // sedan och elementet fortfarande sitter kvar i DOM:en, används det
         // nedtryckta elementet istället - annars (den vanliga vägen)
         // e.target som förut.
+        // Ett klick pa en <select> oppnar bara listan. Valet fangas av
+        // change-handelsen och blir en valj_i_lista()-rad, som inte
+        // behover att listan ar oppen.
+        if (e.target && e.target.closest && e.target.closest('select')) return;
+
         var nedtryckt = document.__skrapSenasteNed;
         var brukbartNedtryckt = nedtryckt && nedtryckt.el &&
           nedtryckt.el !== e.target &&
@@ -902,9 +918,11 @@ kryssruta_kommentar <- function() {
 #' `textruta_via_etikett()` gör för select-/textfält).
 #'
 #' @param rad En rad (som lista) från lasa_av_inspelning().
+#' @param losenord_namn Miljövariabeln som skrivs in i hamta_losenord() för
+#'   lösenordsfält.
 #' @return En textrad med R-kod, eller NA om händelsen ska hoppas över.
 #' @export
-generera_rad <- function(rad) {
+generera_rad <- function(rad, losenord_namn = "SKRAPA_LOSENORD") {
   # Filtrerar bort INTE BARA Svelte-typ "scoped"-klasser (som förut), utan
   # alla klasstoken som matchar instabila_monster() - t.ex. Angulars
   # ng-tns-c<N>-<M>-kapsling eller Stencils sc-<komponent>-<hash>. En
@@ -991,6 +1009,9 @@ generera_rad <- function(rad) {
     v <- alla_sokvagar(s)
     if (length(v) == 0) NA_character_ else v[[1]]
   }
+
+  # Oppnar bara listan - se change-grenen for select nedan.
+  if (rad$hantelse == "click" && rad$tag %in% "select") return(NA_character_)
 
   if (rad$hantelse == "click") {
     klass_stadad <- stad_klass(rad$klass)
@@ -1252,6 +1273,12 @@ generera_rad <- function(rad) {
   }
 
   if (rad$hantelse == "change") {
+    # Losenord skrivs aldrig ut, aven om handelsen skulle innehalla det.
+    varde_kod <- if (rad$typ %in% "password") {
+      sprintf('hamta_losenord("%s")', losenord_namn)
+    } else {
+      sprintf('"%s"', aria_stad(rad$varde))
+    }
     # Se motsvarande kommentarer i select-grenen ovan - ett instabilt
     # eller odetekterat dubblett-id behandlas som om det saknades helt
     # (om inte exakt en kopia var synlig, se id_status()), och etiketten
@@ -1260,15 +1287,15 @@ generera_rad <- function(rad) {
     if (!id$anvandbart && !is.na(rad$etikett) && nzchar(rad$etikett) &&
         !is.na(rad$etikett_antal) && rad$etikett_antal == 1) {
       return(sprintf(
-        'textruta_via_etikett(skrap, "%s", "%s"%s)  # OBS: vald via etikett - id saknas/är instabilt/är en odetekterad dubblett, verifiera',
-        aria_stad(rad$etikett), aria_stad(rad$varde), iframe_arg(rad$iframe)
+        'textruta_via_etikett(skrap, "%s", %s%s)  # OBS: vald via etikett - id saknas/är instabilt/är en odetekterad dubblett, verifiera',
+        aria_stad(rad$etikett), varde_kod, iframe_arg(rad$iframe)
       ))
     }
     css <- if (id$anvandbart) sprintf("#%s", rad$id) else forsta_sokvag(rad$sokvag)
     if (is.na(css) || !nzchar(css)) {
       return(sprintf(
-        '# OBS: inmatningsfält utan id/sökväg - komplettera CSS-selektor manuellt. Värde: "%s"',
-        rad$varde
+        '# OBS: inmatningsfält utan id/sökväg - komplettera CSS-selektor manuellt. Värde: %s',
+        varde_kod
       ))
     }
     varning <- if (!id$anvandbart) {
@@ -1277,8 +1304,8 @@ generera_rad <- function(rad) {
       "  # OBS: id:t delas av flera element, men bara en kopia var synlig - verifiera"
     } else ""
     return(sprintf(
-      'textruta_inmatning(skrap, "%s", "%s"%s%s)%s',
-      aria_stad(css), aria_stad(rad$varde), id$synlig_arg, iframe_arg(rad$iframe), varning
+      'textruta_inmatning(skrap, "%s", %s%s%s)%s',
+      aria_stad(css), varde_kod, id$synlig_arg, iframe_arg(rad$iframe), varning
     ))
   }
 
@@ -1557,8 +1584,9 @@ generera_skript <- function(handelser, url = NULL,
     handelser$hantelse == "click" & handelser$ska_wrappas
   )
 
+  losenord_namn <- losenord_namn_for(url)
   rad_till_kod <- function(rad) {
-    uttryck <- generera_rad(rad)
+    uttryck <- generera_rad(rad, losenord_namn)
     if (is.na(uttryck)) return(NA_character_)
     # Bara wrappa faktisk kod - inte # OBS:-kommentarer där inget kunde
     # genereras (då finns ju inget klick att trigga nedladdningen med).
@@ -1598,6 +1626,7 @@ generera_skript <- function(handelser, url = NULL,
   rader <- grupp_upprepade_klick(rader)
 
   har_nedladdningar <- any(handelser$ska_wrappas, na.rm = TRUE)
+  har_losenord <- any(handelser$hantelse == "change" & handelser$typ %in% "password")
   
   huvud <- c(
     "# Automatiskt genererat utkast. klicka_via_*()-anropen väntar redan in",
@@ -1634,6 +1663,14 @@ generera_skript <- function(handelser, url = NULL,
     "# hamta_nedladdning() och därför saknar egen väntan/bekräftelse) ske",
     "# innan sidans egna klick-hanterare hunnit kopplas in, och resultera",
     "# i att en nedladdning tyst uteblir trots att klicket \"lyckades\".",
+    if (har_losenord) c(
+      "#",
+      "# Lösenordet sparas aldrig i skriptet. hamta_losenord() läser det från",
+      paste0("# miljövariabeln ", losenord_namn, ", eller frågar efter det om den"),
+      "# saknas. Slipp frågan: lägg till raden nedan i .Renviron (öppna med",
+      "# usethis::edit_r_environ()) och starta om R.",
+      paste0("#   ", losenord_namn, "=ditt_lösenord")
+    ),
     "",
     "library(skrapa)",
     "",
@@ -1711,6 +1748,68 @@ wrappa_nedladdning <- function(klick, namn, mapp = "nedladdningsmapp") {
     "\n    },\n    nedladdningsmapp = ", mapp, "\n  ),\n  error = function(e) {\n    message(\"[", namn,
     "] Det har klicket gav INGEN nedladdning (\", conditionMessage(e), \") - fortsatter till nasta del av skriptet.\")\n    NULL\n  }\n)"
   )
+}
+
+#' Namn på miljövariabeln för en webbplats lösenord (intern)
+#'
+#' @param url Webbplatsens adress, eller NULL.
+#' @return T.ex. `"SCB_LOSENORD"` för `https://www.scb.se/`.
+losenord_namn_for <- function(url) {
+  vard <- sub("^[a-z]+://([^/:?#]*).*$", "\\1", tolower(url %||% ""))
+  delar <- strsplit(vard, ".", fixed = TRUE)[[1]]
+  namn <- utils::tail(utils::head(delar, max(1, length(delar) - 1)), 1)
+  namn <- toupper(gsub("[^a-z0-9]+", "_", paste(namn, collapse = "")))
+  paste0(if (grepl("^[A-Z]", namn)) namn else "SKRAPA", "_LOSENORD")
+}
+
+losenord_minne <- new.env(parent = emptyenv())
+
+#' Hämta ett lösenord utan att skriva det i skriptet
+#'
+#' Läser lösenordet från en miljövariabel. Saknas den visas en ruta där du
+#' skriver in det (tecknen döljs), och svaret kommer ihåg tills R startas
+#' om. Inspelade skript använder funktionen för alla lösenordsfält.
+#'
+#' Slipp frågan genom att lägga en rad i filen `.Renviron` (öppna den med
+#' `usethis::edit_r_environ()`) och starta om R:
+#'
+#' `SCB_LOSENORD=ditt_lösenord`
+#'
+#' @param namn Miljövariabelns namn, t.ex. `"SCB_LOSENORD"`.
+#' @param fraga_igen Om TRUE, glöm ett tidigare inskrivet lösenord och fråga
+#'   på nytt (t.ex. om du skrev fel). Påverkar inte miljövariabeln.
+#'
+#' @return Lösenordet (osynligt). Fel om det saknas och inte går att fråga.
+#'
+#' @examples
+#' \dontrun{
+#' textruta_inmatning(skrap, "#losenord", hamta_losenord("SCB_LOSENORD"))
+#' }
+#' @export
+hamta_losenord <- function(namn, fraga_igen = FALSE) {
+  varde <- Sys.getenv(namn)
+  if (nzchar(varde)) return(invisible(varde))
+
+  if (isTRUE(fraga_igen) || is.null(losenord_minne[[namn]])) {
+    svar <- fraga_losenord(paste0("Lösenord (", namn, "): "))
+    if (is.null(svar) || !nzchar(svar)) {
+      stop(
+        "Losenord saknas. Lagg till raden ", namn, "=ditt_losenord i .Renviron ",
+        "(usethis::edit_r_environ()) och starta om R."
+      )
+    }
+    losenord_minne[[namn]] <- svar
+  }
+  invisible(losenord_minne[[namn]])
+}
+
+#' Fråga efter ett lösenord i en dold ruta (intern)
+#'
+#' @param fraga Texten i rutan.
+#' @return Svaret, eller NULL om det avbröts eller sessionen inte är
+#'   interaktiv.
+fraga_losenord <- function(fraga) {
+  if (interactive()) askpass::askpass(fraga) else NULL
 }
 
 #' Kopiera ett skript till urklipp och berätta hur det gick (intern)
