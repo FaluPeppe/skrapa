@@ -1274,7 +1274,10 @@ generera_rad <- function(rad, losenord_namn = "SKRAPA_LOSENORD") {
 
   if (rad$hantelse == "change") {
     # Losenord skrivs aldrig ut, aven om handelsen skulle innehalla det.
-    varde_kod <- if (rad$typ %in% "password") {
+    varde_kod <- if ("varde_kod" %in% names(rad) && !is.na(rad$varde_kod)) {
+      # Uppgifter fran keyring, se erbjud_keyring().
+      rad$varde_kod
+    } else if (rad$typ %in% "password") {
       sprintf('hamta_losenord("%s")', losenord_namn)
     } else {
       sprintf('"%s"', aria_stad(rad$varde))
@@ -1626,7 +1629,10 @@ generera_skript <- function(handelser, url = NULL,
   rader <- grupp_upprepade_klick(rader)
 
   har_nedladdningar <- any(handelser$ska_wrappas, na.rm = TRUE)
-  har_losenord <- any(handelser$hantelse == "change" & handelser$typ %in% "password")
+  keyring_kod <- if ("varde_kod" %in% names(handelser)) handelser$varde_kod else NA_character_
+  har_losenord <- any(
+    handelser$hantelse == "change" & handelser$typ %in% "password" & is.na(keyring_kod)
+  )
   
   huvud <- c(
     "# Automatiskt genererat utkast. klicka_via_*()-anropen väntar redan in",
@@ -1663,6 +1669,11 @@ generera_skript <- function(handelser, url = NULL,
     "# hamta_nedladdning() och därför saknar egen väntan/bekräftelse) ske",
     "# innan sidans egna klick-hanterare hunnit kopplas in, och resultera",
     "# i att en nedladdning tyst uteblir trots att klicket \"lyckades\".",
+    if (any(!is.na(keyring_kod))) c(
+      "#",
+      "# Inloggningsuppgifterna hämtas från keyring. På en annan dator måste",
+      "# samma post finnas - skapa den med keyring::key_set()."
+    ),
     if (har_losenord) c(
       "#",
       "# Lösenordet sparas aldrig i skriptet. hamta_losenord() läser det från",
@@ -1755,11 +1766,19 @@ wrappa_nedladdning <- function(klick, namn, mapp = "nedladdningsmapp") {
 #' @param url Webbplatsens adress, eller NULL.
 #' @return T.ex. `"SCB_LOSENORD"` för `https://www.scb.se/`.
 losenord_namn_for <- function(url) {
-  vard <- sub("^[a-z]+://([^/:?#]*).*$", "\\1", tolower(url %||% ""))
-  delar <- strsplit(vard, ".", fixed = TRUE)[[1]]
-  namn <- utils::tail(utils::head(delar, max(1, length(delar) - 1)), 1)
-  namn <- toupper(gsub("[^a-z0-9]+", "_", paste(namn, collapse = "")))
+  namn <- toupper(gsub("[^a-z0-9]+", "_", webbplats_namn(url)))
   paste0(if (grepl("^[A-Z]", namn)) namn else "SKRAPA", "_LOSENORD")
+}
+
+#' Webbplatsens namn utan www och toppdomän (intern)
+#'
+#' @param url Webbplatsens adress, eller NULL.
+#' @return T.ex. `"scb"` för `https://www.scb.se/`, `""` utan adress.
+webbplats_namn <- function(url) {
+  vard <- sub("^[a-z]+://([^/:?#]*).*$", "\\1", tolower(url %||% ""))
+  if (grepl("^[0-9.]*$", vard)) return(vard)
+  delar <- strsplit(vard, ".", fixed = TRUE)[[1]]
+  utils::tail(utils::head(delar, max(1, length(delar) - 1)), 1)
 }
 
 losenord_minne <- new.env(parent = emptyenv())
@@ -1999,6 +2018,12 @@ bearbeta_nedladdningshandelser <- function(ko, handelser, nedladdningar) {
 #' `cat()`, och kopieras till urklipp (kräver paketet `clipr` - saknas det,
 #' eller är urklipp otillgängligt i miljön, skrivs bara ett meddelande om
 #' det istället, skriptet skrivs ut ändå).
+#'
+#' Loggar du in under inspelningen, och paketet keyring är installerat, får
+#' du först välja en post i keyring (eller spara en ny) som skriptet ska
+#' hämta användarnamn och lösenord från. Bara tjänster och användarnamn
+#' visas. Svarar du nej skrivs användarnamnet ut i klartext och lösenordet
+#' ersätts med [hamta_losenord()].
 #'
 #' Stängs det synliga webbläsarfönstret manuellt (istället för att trycka
 #' Done/Cancel i gadgeten) upptäcks det automatiskt inom en halv sekund -
@@ -2382,13 +2407,9 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL,
       if (is.function(avreg_progress)) avreg_progress()
 
       tryCatch(stang_skrapsession(skrap), error = function(e) NULL)
-      skript <- generera_skript(handelser(), url = url, nedladdningsmapp = nedladdningsmapp_skript)
-
-      cat(skript, "\n")
-
-      kopiera_till_urklipp(skript)
-
-      shiny::stopApp(skript)
+      # Resten gors efter runGadget() nedan, dar det gar att stalla fragor
+      # i konsolen.
+      shiny::stopApp(handelser())
     }
 
     shiny::observeEvent(input$done, avsluta_med_skript())
@@ -2401,8 +2422,15 @@ inspelningsgadget_starta <- function(url = NULL, nedladdningsmapp = NULL,
     })
   }
   
-  skript <- shiny::runGadget(ui, server, viewer = shiny::paneViewer())
-  if (isTRUE(testa_fardigt_skript) && !is.null(skript)) {
+  inspelat <- shiny::runGadget(ui, server, viewer = shiny::paneViewer())
+  if (is.null(inspelat)) return(invisible(NULL))
+
+  inspelat <- erbjud_keyring(inspelat, url)
+  skript <- generera_skript(inspelat, url = url, nedladdningsmapp = nedladdningsmapp_skript)
+  cat(skript, "\n")
+  kopiera_till_urklipp(skript)
+
+  if (isTRUE(testa_fardigt_skript)) {
     skript <- erbjud_test(skript, ...)
   }
   invisible(skript)
