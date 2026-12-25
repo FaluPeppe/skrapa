@@ -1928,6 +1928,142 @@ valj_option_utan_event <- function(skrap, css, value, iframe = NULL, synlig = FA
   invisible(TRUE)
 }
 
+#' JS som väljer ett alternativ i `sel` och triggar change/input (intern)
+#'
+#' @param value Alternativets `value`-attribut eller synliga text.
+#' @return JS-satser som avslutas med `return` av `'OK'`, `'INGEN_MATCH:...'`
+#'   eller `'VERIFIERING_MISSLYCKADES:...'` - se kontrollera_val().
+js_valj_alternativ <- function(value) {
+  sprintf(
+    "var sokt = %s;
+       var soktLower = String(sokt).toLowerCase();
+       var matchning = null;
+       for (var i = 0; i < sel.options.length; i++) {
+         if (String(sel.options[i].value).toLowerCase() === soktLower) {
+           matchning = sel.options[i].value;
+           break;
+         }
+       }
+       if (matchning === null) {
+         for (var j = 0; j < sel.options.length; j++) {
+           if (sel.options[j].text.trim().toLowerCase() === soktLower) {
+             matchning = sel.options[j].value;
+             break;
+           }
+         }
+       }
+       if (matchning === null) {
+         return 'INGEN_MATCH:' + JSON.stringify(
+           [...sel.options].map(o => ({value: o.value, text: o.text.trim()}))
+         );
+       }
+       window.__skrapKlickMarkering = true;
+       sel.value = matchning;
+       sel.dispatchEvent(new Event('change', { bubbles: true }));
+       sel.dispatchEvent(new Event('input', { bubbles: true }));
+       return (sel.value === matchning) ? 'OK' : ('VERIFIERING_MISSLYCKADES:' + sel.value);",
+    jsonlite::toJSON(as.character(value), auto_unbox = TRUE)
+  )
+}
+
+#' Ge ett tydligt fel om valet i en lista misslyckades (intern)
+#'
+#' @param resultat Svaret från js_valj_alternativ().
+#' @param lista Listans selektor eller etikett, för felmeddelandet.
+#' @param value Det sökta alternativet.
+kontrollera_val <- function(resultat, lista, value) {
+  if (is.character(resultat) && startsWith(resultat, "INGEN_MATCH:")) {
+    alternativ <- jsonlite::fromJSON(sub("^INGEN_MATCH:", "", resultat))
+    giltiga <- paste0(
+      '"', alternativ$value, '" (text: "', alternativ$text, '")',
+      collapse = ", "
+    )
+    stop(
+      "Hittade inget alternativ i ", lista, " vars varde eller text matchar \"",
+      value, "\" (skiftlagesokansligt). Giltiga alternativ: ", giltiga
+    )
+  }
+  if (is.character(resultat) && startsWith(resultat, "VERIFIERING_MISSLYCKADES:")) {
+    stop(
+      "Forsokte valja \"", value, "\" i ", lista, ", men listans varde blev \"",
+      sub("^VERIFIERING_MISSLYCKADES:", "", resultat), "\" istallet - ",
+      "sidan har troligen egen logik som andrar valet efter change-eventet."
+    )
+  }
+  invisible(TRUE)
+}
+
+#' Kör JS som ändrar ett fält, och vänta tills sidan reagerat klart (intern)
+#'
+#' Väntar in en eventuell omladdning, och de hämtningar i bakgrunden
+#' (XHR/fetch) som påbörjas efter ändringen. Ger aldrig fel för att sidan är
+#' långsam - ett skript ska inte stanna för att väntan inte lyckades.
+#'
+#' @param skrap Ett objekt skapat av starta_skrapsession().
+#' @param js JS som returnerar `'OK'` om ändringen gjordes.
+#' @param vanta,timeout_svar Se valj_i_lista().
+#' @return Svaret från `js`.
+valj_och_vanta <- function(skrap, js, vanta = TRUE, timeout_svar = 10) {
+  if (isTRUE(vanta)) {
+    hamtningar <- lyssna_pa_hamtningar(skrap)
+    on.exit(hamtningar$stang(), add = TRUE)
+  }
+  resultat <- kor_js(skrap, js)
+  kontrollera_iframe_svar(resultat)
+  if (!isTRUE(vanta) || !identical(resultat, "OK")) return(resultat)
+
+  tryCatch(
+    vanta_pa_sidladdning(skrap, dom_stabil_tid = NULL),
+    error = function(e) message("[skrapa] ", conditionMessage(e), " Fortsatter anda.")
+  )
+  slut <- Sys.time() + timeout_svar
+  repeat {
+    while (hamtningar$pagar() && Sys.time() < slut) hamtningar$vanta(0.1)
+    if (hamtningar$pagar()) {
+      message(
+        "[skrapa] Sidan hamtar fortfarande data ", timeout_svar,
+        " sekunder efter valet i listan. Fortsatter anda."
+      )
+      break
+    }
+    # Lat sidan visa svaret. Det kan i sin tur starta en ny hamtning.
+    try(vanta_pa_stabil_dom(skrap, stabil_tid = 0.3, timeout = 3), silent = TRUE)
+    hamtningar$vanta(0)
+    if (!hamtningar$pagar()) break
+  }
+  resultat
+}
+
+#' Lyssna på data som sidan hämtar i bakgrunden (intern)
+#'
+#' @param skrap Ett objekt skapat av starta_skrapsession().
+#' @return En lista med `pagar()` (TRUE om en XHR/fetch som påbörjats sedan
+#'   anropet inte är klar), `vanta(sekunder)` (tar emot händelser, i högst
+#'   så lång tid) och `stang()`. Går det inte att lyssna är `pagar()` alltid
+#'   FALSE.
+lyssna_pa_hamtningar <- function(skrap) {
+  pagaende <- character()
+  avregistrera <- list()
+  klar <- function(e) pagaende <<- setdiff(pagaende, e$requestId)
+  tryCatch({
+    natverk <- skrap$session$driver$Network
+    avregistrera$klar <- natverk$loadingFinished(callback_ = klar)
+    avregistrera$fel <- natverk$loadingFailed(callback_ = klar)
+    avregistrera$start <- natverk$requestWillBeSent(callback_ = function(e) {
+      if (isTRUE(e$type %in% c("XHR", "Fetch"))) pagaende <<- union(pagaende, e$requestId)
+    })
+  }, error = function(e) NULL)
+
+  list(
+    pagar = function() length(pagaende) > 0,
+    vanta = function(sekunder) {
+      if (length(avregistrera) == 0) return(Sys.sleep(sekunder))
+      later::run_now(sekunder, loop = skrap$chrom$get_child_loop())
+    },
+    stang = function() for (f in avregistrera) try(f(), silent = TRUE)
+  )
+}
+
 #' Sätt värde i en select-lista och trigga change/input-event
 #'
 #' Som valj_option_utan_event(), men triggar även change- och input-event
@@ -1962,6 +2098,12 @@ valj_option_utan_event <- function(skrap, css, value, iframe = NULL, synlig = FA
 #'   faktiskt är synlig istället för alltid den första i dokumentordning
 #'   - se `js_synlig_villkor()`. Gäller både väntan (`timeout_finns`) och
 #'   själva valet. Default FALSE (oförändrat beteende).
+#' @param vanta Om TRUE (default), vänta efter valet tills sidan har
+#'   reagerat klart: en eventuell omladdning, och data som sidan hämtar i
+#'   bakgrunden. Annars kan nästa rad i skriptet hinna före, och t.ex. ladda
+#'   ner filen för det gamla valet.
+#' @param timeout_svar Max antal sekunder att vänta på data som hämtas i
+#'   bakgrunden. Därefter fortsätter skriptet, med ett meddelande.
 #'
 #' @return Inget (osynligt TRUE). Kastar fel om ingen match hittas, eller
 #'   om listans värde efter change/input-eventet inte blev det förväntade
@@ -1975,7 +2117,7 @@ valj_option_utan_event <- function(skrap, css, value, iframe = NULL, synlig = FA
 #' }
 #' @export
 valj_i_lista <- function(skrap, css, value, iframe = NULL, timeout_finns = 10,
-                         synlig = FALSE) {
+                         synlig = FALSE, vanta = TRUE, timeout_svar = 10) {
   if (!inherits(skrap, "skrapsession")) {
     stop("Objektet ar inte skapat av starta_skrapsession().")
   }
@@ -1995,61 +2137,18 @@ valj_i_lista <- function(skrap, css, value, iframe = NULL, timeout_finns = 10,
        %s
        var sel = %s;
        if (!sel) return 'ELEMENT_SAKNAS';
-       var sokt = %s;
-       var soktLower = String(sokt).toLowerCase();
-       var matchning = null;
-       for (var i = 0; i < sel.options.length; i++) {
-         if (String(sel.options[i].value).toLowerCase() === soktLower) {
-           matchning = sel.options[i].value;
-           break;
-         }
-       }
-       if (matchning === null) {
-         for (var j = 0; j < sel.options.length; j++) {
-           if (sel.options[j].text.trim().toLowerCase() === soktLower) {
-             matchning = sel.options[j].value;
-             break;
-           }
-         }
-       }
-       if (matchning === null) {
-         return 'INGEN_MATCH:' + JSON.stringify(
-           [...sel.options].map(o => ({value: o.value, text: o.text.trim()}))
-         );
-       }
-       sel.value = matchning;
-       sel.dispatchEvent(new Event('change', { bubbles: true }));
-       sel.dispatchEvent(new Event('input', { bubbles: true }));
-       return (sel.value === matchning) ? 'OK' : ('VERIFIERING_MISSLYCKADES:' + sel.value);
+       %s
      })()",
     bygg_dokument_js(iframe),
     js_hitta_element("dok", jsonlite::toJSON(css, auto_unbox = TRUE), synlig),
-    jsonlite::toJSON(as.character(value), auto_unbox = TRUE)
+    js_valj_alternativ(value)
   )
 
-  resultat <- kor_js(skrap, js)
-  kontrollera_iframe_svar(resultat)
+  resultat <- valj_och_vanta(skrap, js, vanta, timeout_svar)
   if (identical(resultat, "ELEMENT_SAKNAS")) {
     stop("Hittade ingen select-lista som matchar: ", css)
   }
-  if (is.character(resultat) && startsWith(resultat, "INGEN_MATCH:")) {
-    alternativ <- jsonlite::fromJSON(sub("^INGEN_MATCH:", "", resultat))
-    giltiga <- paste0(
-      '"', alternativ$value, '" (text: "', alternativ$text, '")',
-      collapse = ", "
-    )
-    stop(
-      "Hittade inget alternativ i ", css, " vars varde eller text matchar \"",
-      value, "\" (skiftlagesokansligt). Giltiga alternativ: ", giltiga
-    )
-  }
-  if (is.character(resultat) && startsWith(resultat, "VERIFIERING_MISSLYCKADES:")) {
-    stop(
-      "Forsokte valja \"", value, "\" i ", css, ", men listans varde blev \"",
-      sub("^VERIFIERING_MISSLYCKADES:", "", resultat), "\" istallet - ",
-      "sidan har troligen egen logik som andrar valet efter change-eventet."
-    )
-  }
+  kontrollera_val(resultat, css, value)
   invisible(TRUE)
 }
 
@@ -2071,23 +2170,26 @@ valj_i_lista <- function(skrap, css, value, iframe = NULL, timeout_finns = 10,
 #' @param skrap Ett objekt skapat av starta_skrapsession().
 #' @param etikett Delsträng att leta efter i fältets synliga etikett,
 #'   skiftlägesokänsligt.
-#' @param value Option-värdet (`<option value="...">`) som ska väljas.
+#' @param value Alternativet som ska väljas: dess `value`-attribut eller
+#'   synliga text, som i valj_i_lista().
 #' @param synlig Om TRUE (default): matcha bara synliga `<select>`-element
 #'   (se `js_synlig_villkor()`) - annars kastas fel om det finns flera
 #'   dolda kopior. FALSE söker bland alla, synliga som dolda.
 #' @param iframe Valfri CSS-selektor (eller vektor för nästlade iframes)
 #'   till en iframe select-elementet ligger i. NULL (default) söker i
 #'   huvuddokumentet.
+#' @param vanta,timeout_svar Se valj_i_lista().
 #'
 #' @return Inget (osynligt TRUE). Kastar fel om det inte finns exakt en
-#'   träff.
+#'   träff, eller om alternativet inte finns i listan.
 #'
 #' @examples
 #' \dontrun{
 #' valj_i_lista_via_etikett(skrap, "Filformat", "csv")
 #' }
 #' @export
-valj_i_lista_via_etikett <- function(skrap, etikett, value, synlig = TRUE, iframe = NULL) {
+valj_i_lista_via_etikett <- function(skrap, etikett, value, synlig = TRUE, iframe = NULL,
+                                     vanta = TRUE, timeout_svar = 10) {
   if (!inherits(skrap, "skrapsession")) {
     stop("Objektet ar inte skapat av starta_skrapsession().")
   }
@@ -2100,21 +2202,17 @@ valj_i_lista_via_etikett <- function(skrap, etikett, value, synlig = TRUE, ifram
        if (kandidater.length === 0) return 'INGEN_TRAFF';
        if (kandidater.length > 1) return 'FLERA_TRAFFAR:' + kandidater.length;
        var sel = kandidater[0];
-       sel.value = %s;
-       sel.dispatchEvent(new Event('change', { bubbles: true }));
-       sel.dispatchEvent(new Event('input', { bubbles: true }));
-       return 'OK';
+       %s
      })()",
     bygg_dokument_js(iframe),
     js_hitta_via_etikett(
       "dok", jsonlite::toJSON(etikett, auto_unbox = TRUE),
       jsonlite::toJSON("select", auto_unbox = TRUE), synlig
     ),
-    jsonlite::toJSON(value, auto_unbox = TRUE)
+    js_valj_alternativ(value)
   )
 
-  resultat <- kor_js(skrap, js)
-  kontrollera_iframe_svar(resultat)
+  resultat <- valj_och_vanta(skrap, js, vanta, timeout_svar)
   if (identical(resultat, "INGEN_TRAFF")) {
     stop(sprintf(
       'Hittade ingen select-lista med etikett som innehaller "%s".', etikett
@@ -2126,6 +2224,7 @@ valj_i_lista_via_etikett <- function(skrap, etikett, value, synlig = TRUE, ifram
       sub("^FLERA_TRAFFAR:", "", resultat), etikett
     ))
   }
+  kontrollera_val(resultat, etikett, value)
   invisible(TRUE)
 }
 

@@ -4,7 +4,16 @@
 \alias{valj_i_lista}
 \title{Sätt värde i en select-lista och trigga change/input-event}
 \usage{
-valj_i_lista(skrap, css, value, iframe = NULL, timeout_finns = 10, synlig = FALSE)
+valj_i_lista(
+  skrap,
+  css,
+  value,
+  iframe = NULL,
+  timeout_finns = 10,
+  synlig = FALSE,
+  vanta = TRUE,
+  timeout_svar = 10
+)
 }
 \arguments{
 \item{skrap}{Ett objekt skapat av starta_skrapsession().}
@@ -28,6 +37,14 @@ en dold mobil-/skrivbordskopia), sätt värdet i den FÖRSTA som
 faktiskt är synlig istället för alltid den första i dokumentordning
 - se \code{js_synlig_villkor()}. Gäller både väntan (\code{timeout_finns}) och
 själva valet. Default FALSE (oförändrat beteende).}
+
+\item{vanta}{Om TRUE (default), vänta efter valet tills sidan har
+reagerat klart: en eventuell omladdning, och data som sidan hämtar i
+bakgrunden. Annars kan nästa rad i skriptet hinna före, och t.ex. ladda
+ner filen för det gamla valet.}
+
+\item{timeout_svar}{Max antal sekunder att vänta på data som hämtas i
+bakgrunden. Därefter fortsätter skriptet, med ett meddelande.}
 }
 \value{
 Inget (osynligt TRUE). Kastar fel om ingen match hittas, eller
