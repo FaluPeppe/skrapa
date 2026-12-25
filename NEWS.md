@@ -1,3 +1,13 @@
+# skrapa 0.19.2
+
+- `valj_i_lista()` och `valj_i_lista_via_etikett()` väntar efter valet tills
+  sidan har laddats om eller hämtat klart sina data. Tidigare kunde nästa
+  klick hinna före, och t.ex. ladda ner filen för det gamla valet utan
+  felmeddelande. Stäng av med `vanta = FALSE`.
+- `valj_i_lista_via_etikett()` hittar alternativet även via dess synliga
+  text, som inspelade skript anger. Tidigare tömdes listan utan
+  felmeddelande om texten skilde sig från `value`-attributet.
+
 # skrapa 0.19.1
 
 - `hamta_keyring_anvandare()` och `hamta_keyring_losenord()` fungerar även

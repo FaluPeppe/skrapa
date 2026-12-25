@@ -4,7 +4,15 @@
 \alias{valj_i_lista_via_etikett}
 \title{Sätt värde i en select-lista, hittad via sin synliga etikett}
 \usage{
-valj_i_lista_via_etikett(skrap, etikett, value, synlig = TRUE, iframe = NULL)
+valj_i_lista_via_etikett(
+  skrap,
+  etikett,
+  value,
+  synlig = TRUE,
+  iframe = NULL,
+  vanta = TRUE,
+  timeout_svar = 10
+)
 }
 \arguments{
 \item{skrap}{Ett objekt skapat av starta_skrapsession().}
@@ -12,7 +20,8 @@ valj_i_lista_via_etikett(skrap, etikett, value, synlig = TRUE, iframe = NULL)
 \item{etikett}{Delsträng att leta efter i fältets synliga etikett,
 skiftlägesokänsligt.}
 
-\item{value}{Option-värdet (\verb{<option value="...">}) som ska väljas.}
+\item{value}{Alternativet som ska väljas: dess \code{value}-attribut eller
+synliga text, som i valj_i_lista().}
 
 \item{synlig}{Om TRUE (default): matcha bara synliga \verb{<select>}-element
 (se \code{js_synlig_villkor()}) - annars kastas fel om det finns flera
@@ -21,10 +30,12 @@ dolda kopior. FALSE söker bland alla, synliga som dolda.}
 \item{iframe}{Valfri CSS-selektor (eller vektor för nästlade iframes)
 till en iframe select-elementet ligger i. NULL (default) söker i
 huvuddokumentet.}
+
+\item{vanta, timeout_svar}{Se valj_i_lista().}
 }
 \value{
 Inget (osynligt TRUE). Kastar fel om det inte finns exakt en
-träff.
+träff, eller om alternativet inte finns i listan.
 }
 \description{
 Som \code{valj_i_lista()}, men istället för en CSS-selektor anges fältets
