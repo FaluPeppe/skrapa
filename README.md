@@ -61,6 +61,10 @@ av dessa blir raden `klicka_robust(skrap, list(...))` istället för en
 enkel `klicka_via_*()`-rad - den provar kandidaterna i tur och ordning
 och skriver ut vilken som faktiskt träffade.
 
+Detta är det rekommenderade sättet att börja - även om du tänker skriva
+om eller finslipa skriptet för hand efteråt, sparar det mycket tid att
+utgå från ett inspelat utkast istället för att börja från noll.
+
 ### Testa och städa det inspelade skriptet
 
 När du tryckt **Done** får du frågan om skriptet ska testas direkt (stäng
@@ -82,9 +86,12 @@ per körning. `testa_skript()` ber om bekräftelse när ett klick ser ut att
 göra det, men kan inte upptäcka alla sådana fall. Använd
 `testa_skript(antal = 1)` om inget får göras två gånger.
 
-Detta är det rekommenderade sättet att börja - även om du tänker skriva
-om eller finslipa skriptet för hand efteråt, sparar det mycket tid att
-utgå från ett inspelat utkast istället för att börja från noll.
+### Lösenord
+
+Lösenord sparas aldrig i inspelningen. Skriptet får istället raden
+`hamta_losenord("EXEMPEL_LOSENORD")`, som frågar efter lösenordet när
+skriptet körs. Slipp frågan genom att lägga `EXEMPEL_LOSENORD=...` i
+`.Renviron` (öppna med `usethis::edit_r_environ()`) och starta om R.
 
 ## Att skriva ett skript för hand
 

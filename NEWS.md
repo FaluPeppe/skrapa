@@ -1,3 +1,12 @@
+# skrapa 0.18.2
+
+- Inspelningen sparar inte längre lösenord. Värdet tas bort redan i
+  webbläsaren, och skriptet får `hamta_losenord("..._LOSENORD")` istället.
+- Ny funktion `hamta_losenord()`: läser ett lösenord från en
+  miljövariabel, eller frågar efter det i en dold ruta.
+- Inspelningen hoppar över klick som bara öppnar en vanlig listruta. Valet
+  blir som förut en `valj_i_lista()`-rad.
+
 # skrapa 0.18.1
 
 - `inspelningsgadget_starta()` frågar när inspelningen är klar om skriptet
