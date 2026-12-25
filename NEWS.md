@@ -1,3 +1,11 @@
+# skrapa 0.19.0
+
+- `inspelningsgadget_starta()`: loggar du in under inspelningen kan du
+  välja en post i keyring, eller spara en ny, som skriptet ska hämta
+  användarnamn och lösenord från. Kräver paketet keyring.
+- Nya funktioner `hamta_keyring_anvandare()` och
+  `hamta_keyring_losenord()`, som de inspelade skripten använder.
+
 # skrapa 0.18.2
 
 - Inspelningen sparar inte längre lösenord. Värdet tas bort redan i
