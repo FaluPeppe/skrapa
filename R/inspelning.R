@@ -1669,10 +1669,10 @@ generera_skript <- function(handelser, url = NULL,
     "# hamta_nedladdning() och därför saknar egen väntan/bekräftelse) ske",
     "# innan sidans egna klick-hanterare hunnit kopplas in, och resultera",
     "# i att en nedladdning tyst uteblir trots att klicket \"lyckades\".",
-    if (any(!is.na(keyring_kod))) c(
+    if (any(grepl("keyring", keyring_kod, fixed = TRUE))) c(
       "#",
-      "# Inloggningsuppgifterna hämtas från keyring. På en annan dator måste",
-      "# samma post finnas - skapa den med keyring::key_set()."
+      "# Inloggningsuppgifterna hämtas från keyring. Saknas posten eller",
+      "# paketet frågar skriptet efter dem - se ?hamta_keyring."
     ),
     if (har_losenord) c(
       "#",
@@ -1680,7 +1680,10 @@ generera_skript <- function(handelser, url = NULL,
       paste0("# miljövariabeln ", losenord_namn, ", eller frågar efter det om den"),
       "# saknas. Slipp frågan: lägg till raden nedan i .Renviron (öppna med",
       "# usethis::edit_r_environ()) och starta om R.",
-      paste0("#   ", losenord_namn, "=ditt_lösenord")
+      paste0("#   ", losenord_namn, "=ditt_lösenord"),
+      if (any(grepl("hamta_anvandare", keyring_kod, fixed = TRUE))) {
+        paste0("#   ", sub("LOSENORD$", "ANVANDARE", losenord_namn), "=ditt_användarnamn")
+      }
     ),
     "",
     "library(skrapa)",
@@ -1765,9 +1768,16 @@ wrappa_nedladdning <- function(klick, namn, mapp = "nedladdningsmapp") {
 #'
 #' @param url Webbplatsens adress, eller NULL.
 #' @return T.ex. `"SCB_LOSENORD"` för `https://www.scb.se/`.
-losenord_namn_for <- function(url) {
-  namn <- toupper(gsub("[^a-z0-9]+", "_", webbplats_namn(url)))
-  paste0(if (grepl("^[A-Z]", namn)) namn else "SKRAPA", "_LOSENORD")
+losenord_namn_for <- function(url) variabelnamn(webbplats_namn(url), "LOSENORD")
+
+#' Bygg namnet på en miljövariabel för en inloggning (intern)
+#'
+#' @param delar Webbplatsens eller tjänstens namn, ev. även användaren.
+#' @param typ `"ANVANDARE"` eller `"LOSENORD"`.
+#' @return T.ex. `"SVENSKA_LAG_LOSENORD"`.
+variabelnamn <- function(delar, typ) {
+  namn <- toupper(gsub("[^A-Za-z0-9]+", "_", paste(delar, collapse = "_")))
+  paste0(if (grepl("^[A-Z]", namn)) namn else "SKRAPA", "_", typ)
 }
 
 #' Webbplatsens namn utan www och toppdomän (intern)
@@ -1783,37 +1793,54 @@ webbplats_namn <- function(url) {
 
 losenord_minne <- new.env(parent = emptyenv())
 
-#' Hämta ett lösenord utan att skriva det i skriptet
+#' Hämta användarnamn eller lösenord utan att skriva det i skriptet
 #'
-#' Läser lösenordet från en miljövariabel. Saknas den visas en ruta där du
-#' skriver in det (tecknen döljs), och svaret kommer ihåg tills R startas
-#' om. Inspelade skript använder funktionen för alla lösenordsfält.
+#' Läser uppgiften från en miljövariabel. Saknas den visas en ruta där du
+#' skriver in den (lösenordet döljs), och svaret kommer ihåg tills R startas
+#' om. Inspelade skript använder `hamta_losenord()` för alla lösenordsfält.
 #'
-#' Slipp frågan genom att lägga en rad i filen `.Renviron` (öppna den med
-#' `usethis::edit_r_environ()`) och starta om R:
-#'
-#' `SCB_LOSENORD=ditt_lösenord`
+#' Slipp frågan genom att lägga rader i filen `.Renviron` (öppna den med
+#' `usethis::edit_r_environ()`) och starta om R, t.ex.
+#' `SCB_LOSENORD=ditt_lösenord`.
 #'
 #' @param namn Miljövariabelns namn, t.ex. `"SCB_LOSENORD"`.
-#' @param fraga_igen Om TRUE, glöm ett tidigare inskrivet lösenord och fråga
-#'   på nytt (t.ex. om du skrev fel). Påverkar inte miljövariabeln.
+#' @param fraga_igen Om TRUE, glöm ett tidigare svar och fråga på nytt
+#'   (t.ex. om du skrev fel). Påverkar inte miljövariabeln.
 #'
-#' @return Lösenordet (osynligt). Fel om det saknas och inte går att fråga.
+#' @return Uppgiften (osynligt). Fel om den saknas och inte går att fråga
+#'   efter.
 #'
 #' @examples
 #' \dontrun{
+#' textruta_inmatning(skrap, "#namn", hamta_anvandare("SCB_ANVANDARE"))
 #' textruta_inmatning(skrap, "#losenord", hamta_losenord("SCB_LOSENORD"))
 #' }
 #' @export
 hamta_losenord <- function(namn, fraga_igen = FALSE) {
+  hamta_uppgift(namn, fraga_igen, function() fraga_losenord(paste0("Lösenord (", namn, "): ")))
+}
+
+#' @rdname hamta_losenord
+#' @export
+hamta_anvandare <- function(namn, fraga_igen = FALSE) {
+  hamta_uppgift(namn, fraga_igen, function() fraga_anvandare(paste0("Användarnamn (", namn, "): ")))
+}
+
+#' Läs en uppgift från miljövariabel, minne eller användaren (intern)
+#'
+#' @param namn,fraga_igen Se hamta_losenord().
+#' @param fraga En funktion som frågar användaren, och ger NULL om det inte
+#'   går.
+#' @return Uppgiften (osynligt).
+hamta_uppgift <- function(namn, fraga_igen, fraga) {
   varde <- Sys.getenv(namn)
   if (nzchar(varde)) return(invisible(varde))
 
   if (isTRUE(fraga_igen) || is.null(losenord_minne[[namn]])) {
-    svar <- fraga_losenord(paste0("Lösenord (", namn, "): "))
+    svar <- fraga()
     if (is.null(svar) || !nzchar(svar)) {
       stop(
-        "Losenord saknas. Lagg till raden ", namn, "=ditt_losenord i .Renviron ",
+        "Inloggningsuppgift saknas. Lagg till raden ", namn, "=... i .Renviron ",
         "(usethis::edit_r_environ()) och starta om R."
       )
     }
@@ -1822,13 +1849,29 @@ hamta_losenord <- function(namn, fraga_igen = FALSE) {
   invisible(losenord_minne[[namn]])
 }
 
+#' Fråga efter ett användarnamn (intern)
+#'
+#' I RStudio används en ruta: readline() skulle läsa nästa rad i skriptet som
+#' svar när flera rader körs på en gång.
+#'
+#' @param fraga Texten i rutan.
+#' @return Svaret, eller NULL om det avbröts eller sessionen inte är
+#'   interaktiv.
+fraga_anvandare <- function(fraga) {
+  if (!interaktiv()) return(NULL)
+  if (rlang::is_installed("rstudioapi") && rstudioapi::isAvailable()) {
+    return(rstudioapi::showPrompt("Inloggning", fraga))
+  }
+  trimws(fraga_text(fraga))
+}
+
 #' Fråga efter ett lösenord i en dold ruta (intern)
 #'
 #' @param fraga Texten i rutan.
 #' @return Svaret, eller NULL om det avbröts eller sessionen inte är
 #'   interaktiv.
 fraga_losenord <- function(fraga) {
-  if (interactive()) askpass::askpass(fraga) else NULL
+  if (interaktiv()) askpass::askpass(fraga) else NULL
 }
 
 #' Kopiera ett skript till urklipp och berätta hur det gick (intern)
@@ -2019,11 +2062,12 @@ bearbeta_nedladdningshandelser <- function(ko, handelser, nedladdningar) {
 #' eller är urklipp otillgängligt i miljön, skrivs bara ett meddelande om
 #' det istället, skriptet skrivs ut ändå).
 #'
-#' Loggar du in under inspelningen, och paketet keyring är installerat, får
-#' du först välja en post i keyring (eller spara en ny) som skriptet ska
-#' hämta användarnamn och lösenord från. Bara tjänster och användarnamn
-#' visas. Svarar du nej skrivs användarnamnet ut i klartext och lösenordet
-#' ersätts med [hamta_losenord()].
+#' Loggar du in under inspelningen får du först välja en post i keyring
+#' (eller spara en ny) som skriptet ska hämta användarnamn och lösenord från.
+#' Bara tjänster och användarnamn visas. Utan paketet keyring kan skriptet
+#' istället fråga efter uppgifterna när det körs. Svarar du nej skrivs
+#' användarnamnet ut i klartext och lösenordet ersätts med
+#' [hamta_losenord()].
 #'
 #' Stängs det synliga webbläsarfönstret manuellt (istället för att trycka
 #' Done/Cancel i gadgeten) upptäcks det automatiskt inom en halv sekund -

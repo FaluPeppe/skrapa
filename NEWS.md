@@ -1,3 +1,12 @@
+# skrapa 0.19.1
+
+- `hamta_keyring_anvandare()` och `hamta_keyring_losenord()` fungerar även
+  utan paketet keyring, eller om posten saknas: då läses miljövariabler
+  (t.ex. `EXEMPEL_LOSENORD`), och annars frågar de efter uppgifterna.
+- `inspelningsgadget_starta()`: den som saknar keyring kan låta skriptet
+  fråga efter inloggningen när det körs, eller installera paketet.
+- Ny funktion `hamta_anvandare()`, motsvarar `hamta_losenord()`.
+
 # skrapa 0.19.0
 
 - `inspelningsgadget_starta()`: loggar du in under inspelningen kan du

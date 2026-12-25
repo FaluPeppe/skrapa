@@ -123,7 +123,7 @@ test_that("en ny post sparas, men skriver inte over utan lov", {
   expect_message(expect_null(skapa_keyring_post(poster(annan = "x"))), "Ingen post sparades")
 })
 
-test_that("hamta_keyring_* ger tydliga fel nar posten saknas", {
+test_that("hamta_keyring_* laser ratt post", {
   skip_if_not_installed("keyring")
   local_mocked_bindings(keyring_poster = function() poster(en = "a", tva = "a", tva = "b"))
   local_mocked_bindings(key_get = function(service, username, ...) paste(service, username), .package = "keyring")
@@ -133,6 +133,63 @@ test_that("hamta_keyring_* ger tydliga fel nar posten saknas", {
   expect_identical(hamta_keyring_losenord("tva", "b"), "tva b")
   expect_invisible(hamta_keyring_losenord("en"))
   expect_error(hamta_keyring_losenord("tva"), "flera anvandare")
-  expect_error(hamta_keyring_losenord("saknas"), 'key_set("saknas"', fixed = TRUE)
-  expect_error(hamta_keyring_losenord("en", "z"), 'key_set("en", "z")', fixed = TRUE)
+})
+
+test_that("utan keyring eller post anvands miljovariabler, och annars fragas anvandaren", {
+  namn <- c("SVENSKA_LAG_ANVANDARE", "SVENSKA_LAG_LOSENORD", "SVENSKA_LAG_BO_LOSENORD")
+  on.exit({
+    Sys.unsetenv(namn)
+    suppressWarnings(rm(list = namn, envir = losenord_minne))
+  })
+  prova <- function() c(hamta_keyring_anvandare("svenska_lag"), hamta_keyring_losenord("svenska_lag"))
+  kan_svara <- FALSE
+  installerat <- FALSE
+  local_mocked_bindings(
+    har_keyring = function() installerat,
+    keyring_poster = function() poster(annan = "x"),
+    fraga_anvandare = function(fraga) if (kan_svara) "anna",
+    fraga_losenord = function(fraga) if (kan_svara) paste("svar", fraga)
+  )
+  expect_error(prova(), "SVENSKA_LAG_ANVANDARE=")
+  Sys.setenv(SVENSKA_LAG_ANVANDARE = "env", SVENSKA_LAG_LOSENORD = "hemligt")
+  expect_identical(prova(), c("env", "hemligt"))
+  Sys.unsetenv(namn)
+
+  # Paketet finns, men inte posten.
+  installerat <- TRUE
+  kan_svara <- TRUE
+  expect_identical(prova(), c("anna", "svar Lösenord (SVENSKA_LAG_LOSENORD): "))
+  kan_svara <- FALSE
+  expect_identical(prova()[1], "anna")
+  expect_error(hamta_keyring_losenord("svenska_lag", "bo"), "SVENSKA_LAG_BO_LOSENORD=")
+
+  local_mocked_bindings(keyring_poster = function() stop("last"))
+  expect_message(prova(), "gick inte att läsa: last")
+})
+
+test_that("utan keyring kan skriptet fraga vid korning, eller sa installeras paketet", {
+  installerat <- FALSE
+  svar <- "1"
+  local_mocked_bindings(
+    interaktiv = function() TRUE,
+    har_keyring = function() installerat,
+    installera_keyring = function() installerat <<- TRUE,
+    keyring_poster = function() poster(exempel = "anna"),
+    fraga_text = function(fraga) { s <- svar[1]; svar <<- svar[-1]; s }
+  )
+  kor <- function() suppressMessages(erbjud_keyring(login(), "https://exempel.se"))
+
+  skript <- generera_skript(kor(), url = "https://exempel.se")
+  expect_match(skript, '"#namn", hamta_anvandare("EXEMPEL_ANVANDARE"))', fixed = TRUE)
+  expect_match(skript, '"#pw", hamta_losenord("EXEMPEL_LOSENORD"))', fixed = TRUE)
+  expect_match(skript, "#   EXEMPEL_ANVANDARE=", fixed = TRUE)
+  expect_no_match(skript, "keyring|\"anna\"")
+
+  svar <- "0"
+  expect_identical(kor(), login())
+
+  svar <- c("2", "1")
+  skript <- generera_skript(kor())
+  expect_match(skript, 'hamta_keyring_losenord("exempel")', fixed = TRUE)
+  expect_true(installerat)
 })

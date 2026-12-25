@@ -2,32 +2,36 @@
 % Please edit documentation in R/inspelning.R
 \name{hamta_losenord}
 \alias{hamta_losenord}
-\title{Hämta ett lösenord utan att skriva det i skriptet}
+\alias{hamta_anvandare}
+\title{Hämta användarnamn eller lösenord utan att skriva det i skriptet}
 \usage{
 hamta_losenord(namn, fraga_igen = FALSE)
+
+hamta_anvandare(namn, fraga_igen = FALSE)
 }
 \arguments{
 \item{namn}{Miljövariabelns namn, t.ex. \code{"SCB_LOSENORD"}.}
 
-\item{fraga_igen}{Om TRUE, glöm ett tidigare inskrivet lösenord och fråga
-på nytt (t.ex. om du skrev fel). Påverkar inte miljövariabeln.}
+\item{fraga_igen}{Om TRUE, glöm ett tidigare svar och fråga på nytt
+(t.ex. om du skrev fel). Påverkar inte miljövariabeln.}
 }
 \value{
-Lösenordet (osynligt). Fel om det saknas och inte går att fråga.
+Uppgiften (osynligt). Fel om den saknas och inte går att fråga
+efter.
 }
 \description{
-Läser lösenordet från en miljövariabel. Saknas den visas en ruta där du
-skriver in det (tecknen döljs), och svaret kommer ihåg tills R startas
-om. Inspelade skript använder funktionen för alla lösenordsfält.
+Läser uppgiften från en miljövariabel. Saknas den visas en ruta där du
+skriver in den (lösenordet döljs), och svaret kommer ihåg tills R startas
+om. Inspelade skript använder \code{hamta_losenord()} för alla lösenordsfält.
 }
 \details{
-Slipp frågan genom att lägga en rad i filen \code{.Renviron} (öppna den med
-\code{usethis::edit_r_environ()}) och starta om R:
-
-\code{SCB_LOSENORD=ditt_lösenord}
+Slipp frågan genom att lägga rader i filen \code{.Renviron} (öppna den med
+\code{usethis::edit_r_environ()}) och starta om R, t.ex.
+\code{SCB_LOSENORD=ditt_lösenord}.
 }
 \examples{
 \dontrun{
+textruta_inmatning(skrap, "#namn", hamta_anvandare("SCB_ANVANDARE"))
 textruta_inmatning(skrap, "#losenord", hamta_losenord("SCB_LOSENORD"))
 }
 }

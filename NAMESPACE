@@ -3,6 +3,7 @@
 export(bygg_dokument_js)
 export(generera_rad)
 export(generera_skript)
+export(hamta_anvandare)
 export(hamta_attribut)
 export(hamta_flera_nedladdningar)
 export(hamta_keyring_anvandare)

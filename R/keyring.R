@@ -11,12 +11,19 @@
 #' Skapa en post med `keyring::key_set("tjänst", "användarnamn")`, som
 #' frågar efter lösenordet i en dold ruta.
 #'
+#' Saknas posten, eller paketet keyring, läses uppgifterna istället från
+#' miljövariabler (för tjänsten `"exempel"`: `EXEMPEL_ANVANDARE` och
+#' `EXEMPEL_LOSENORD`). Finns inte de heller får du skriva in uppgifterna, se
+#' [hamta_losenord()]. Samma skript fungerar därför även för den som inte
+#' använder keyring.
+#'
 #' @param service Tjänstens namn i keyring.
 #' @param anvandare Användarnamnet. Behövs bara om tjänsten har flera
 #'   användare.
 #'
-#' @return Användarnamnet respektive lösenordet (osynligt). Fel om posten
-#'   saknas, eller om tjänsten har flera användare och ingen är angiven.
+#' @return Användarnamnet respektive lösenordet (osynligt). Fel om tjänsten
+#'   har flera användare och ingen är angiven, eller om uppgiften saknas
+#'   och inte går att fråga efter.
 #'
 #' @examples
 #' \dontrun{
@@ -36,38 +43,32 @@ hamta_keyring_anvandare <- function(service) {
       paste(anvandare, collapse = ", "), ". Ange vilken som ska anvandas."
     )
   }
+  if (length(anvandare) == 0) return(hamta_anvandare(variabelnamn(service, "ANVANDARE")))
   invisible(anvandare)
 }
 
 #' @rdname hamta_keyring
 #' @export
 hamta_keyring_losenord <- function(service, anvandare = NULL) {
-  if (is.null(anvandare)) {
-    anvandare <- hamta_keyring_anvandare(service)
-  } else if (!anvandare %in% keyring_anvandare(service)) {
-    stop(
-      "Anvandaren \"", anvandare, "\" saknas for tjansten \"", service, "\" i keyring. ",
-      "Skapa posten med keyring::key_set(\"", service, "\", \"", anvandare, "\")."
-    )
+  finns <- keyring_anvandare(service)
+  if (is.null(anvandare) && length(finns) > 0) anvandare <- hamta_keyring_anvandare(service)
+  if (!is.null(anvandare) && anvandare %in% finns) {
+    return(invisible(keyring::key_get(service, anvandare)))
   }
-  invisible(keyring::key_get(service, anvandare))
+  hamta_losenord(variabelnamn(c(service, anvandare), "LOSENORD"))
 }
 
 #' Användarnamnen som finns för en tjänst i keyring (intern)
 #'
 #' @param service Tjänstens namn.
-#' @return En teckenvektor med minst ett värde. Fel om tjänsten saknas.
+#' @return En teckenvektor, tom om tjänsten eller keyring saknas.
 keyring_anvandare <- function(service) {
-  rlang::check_installed("keyring", reason = "for att hamta inloggningsuppgifter")
-  poster <- keyring_poster()
-  anvandare <- unique(poster$username[poster$service == service])
-  if (length(anvandare) == 0) {
-    stop(
-      "Tjansten \"", service, "\" saknas i keyring pa den har datorn. ",
-      "Skapa den med keyring::key_set(\"", service, "\", \"ditt_anvandarnamn\")."
-    )
-  }
-  anvandare
+  if (!har_keyring()) return(character())
+  poster <- tryCatch(keyring_poster(), error = function(e) {
+    message("Keyring gick inte att läsa: ", conditionMessage(e))
+    NULL
+  })
+  unique(poster$username[poster$service == service])
 }
 
 #' Alla poster i keyring, utan lösenord (intern)
@@ -129,19 +130,64 @@ falt_nyckel <- function(handelser) {
 #'   inskrivna värdet) om användaren valde en post. Oförändrad om skriptet
 #'   inte loggar in, keyring inte går att använda eller frågorna avbryts.
 erbjud_keyring <- function(handelser, url = NULL) {
-  if (!interaktiv() || !har_keyring()) return(handelser)
+  if (!interaktiv()) return(handelser)
   inloggningar <- hitta_inloggningar(handelser)
   if (length(inloggningar) == 0) return(handelser)
 
   utan_keyring <- function(orsak) {
-    message("\nKeyring anvands inte: ", orsak)
+    message("\nInloggningen lämnas som den är: ", orsak)
     handelser
   }
   tryCatch(
-    purrr::reduce(inloggningar, valj_keyring_post, url = url, .init = handelser),
+    {
+      if (!har_keyring()) {
+        val <- fraga_val(
+          paste0(
+            "Skriptet loggar in", pa_webbplats(url),
+            ". Hur ska skriptet få uppgifterna?"
+          ),
+          c("Fråga efter dem när skriptet körs", "Från keyring (paketet installeras nu)"),
+          nej = "Skriv användarnamnet i skriptet, och fråga bara efter lösenordet"
+        )
+        if (val == 0) return(handelser)
+        if (val == 1) return(purrr::reduce(inloggningar, fraga_vid_korning, url = url, .init = handelser))
+        installera_keyring()
+      }
+      purrr::reduce(inloggningar, valj_keyring_post, url = url, .init = handelser)
+    },
     error = function(e) utan_keyring(conditionMessage(e)),
     interrupt = function(e) utan_keyring("du avbröt frågorna.")
   )
+}
+
+#' `" på exempel"`, eller NULL om adressen är okänd (intern)
+#'
+#' @param url Webbplatsens adress, eller NULL.
+pa_webbplats <- function(url) {
+  webbplats <- webbplats_namn(url)
+  if (nzchar(webbplats)) paste0(" på ", webbplats)
+}
+
+#' Installera keyring efter användarens val (intern)
+#'
+#' @return Inget. Fel om installationen misslyckades.
+installera_keyring <- function() {
+  utils::install.packages("keyring")
+  if (!har_keyring()) stop("keyring gick inte att installera.")
+}
+
+#' Låt skriptet fråga efter användarnamnet när det körs (intern)
+#'
+#' Lösenordet får redan hamta_losenord() av generera_rad().
+#'
+#' @param handelser,inloggning,url Se valj_keyring_post().
+#' @return `handelser` med `varde_kod` ifylld för användarnamnet.
+fraga_vid_korning <- function(handelser, inloggning, url = NULL) {
+  if (!"varde_kod" %in% names(handelser)) handelser$varde_kod <- NA_character_
+  handelser$varde_kod[inloggning$anvandare] <- sprintf(
+    'hamta_anvandare("%s")', variabelnamn(webbplats_namn(url), "ANVANDARE")
+  )
+  handelser
 }
 
 #' Låt användaren välja keyring-post för en inloggning (intern)
@@ -161,7 +207,7 @@ valj_keyring_post <- function(handelser, inloggning, url = NULL) {
 
   val <- fraga_val(
     paste0(
-      "Skriptet loggar in", if (nzchar(webbplats)) paste0(" på ", webbplats),
+      "Skriptet loggar in", pa_webbplats(url),
       ". Hämta uppgifterna från keyring?"
     ),
     c(
